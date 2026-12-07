@@ -60,6 +60,12 @@ static cl::opt<bool> ExpertSchedulingModeFlag(
     cl::desc("Enable expert scheduling mode 2 for all functions (GFX12+ only)"),
     cl::init(false), cl::Hidden);
 
+static cl::opt<bool> SkipImplicitSuperRegFlag(
+    "amdgpu-waitcnt-skip-implicit-superreg",
+    cl::desc("Ignore implicit super-register operands when scoring VA_VDST and "
+             "VM_VSRC, as the other counters already do"),
+    cl::init(true), cl::Hidden);
+
 static cl::opt<bool> VaVdstTotalOrderFlag(
     "amdgpu-waitcnt-va-vdst-total-order",
     cl::desc("Keep the computed distance for a VA_VDST wait whose span is "
@@ -1138,9 +1144,20 @@ void WaitcntBrackets::updateByEvent(HWEvents E, MachineInstr &Inst) {
   } else if (T == AMDGPU::VA_VDST_RD || T == AMDGPU::VA_VDST_WR ||
              T == AMDGPU::VM_VSRC) {
     // Match the score to the VGPR destination or source registers as
-    // appropriate
+    // appropriate.
+    //
+    // Only the explicit operands are really accessed. A copy out of a wide
+    // tuple, and a spill store, carry an implicit use or def of the whole
+    // super-register for liveness accounting, and scoring that invents a
+    // dependency on registers the instruction never touches. Instructions
+    // that index the register file do access the whole implicit
+    // super-register, but they take the index in M0, so leave those alone.
+    const bool SkipImplicit =
+        SkipImplicitSuperRegFlag && !Inst.readsRegister(AMDGPU::M0, &TRI);
     for (const MachineOperand &Op : Inst.operands()) {
       if (!Op.isReg())
+        continue;
+      if (SkipImplicit && Op.isImplicit())
         continue;
 
       // Skip based on counter type and operand type
