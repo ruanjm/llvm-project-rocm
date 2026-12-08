@@ -49,6 +49,13 @@ static cl::opt<bool>
                           cl::desc("Enable loop iv regalloc heuristic"),
                           cl::init(true));
 
+static cl::opt<bool> EnableLateLeave(
+    "split-leave-late", cl::Hidden, cl::init(true),
+    cl::desc("When a live range leaves its split region in a block it is live "
+             "through, place the copy at the end of the block instead of at "
+             "the top, so the target's guard for the copy's source is "
+             "cheaper"));
+
 STATISTIC(NumFinished, "Number of splits finished");
 STATISTIC(NumSimple,   "Number of splits that were simple");
 STATISTIC(NumCopies,   "Number of copies inserted for splitting");
@@ -1698,7 +1705,34 @@ void SplitEditor::splitLiveThroughBlock(unsigned MBBNum,
     //    -____________    Spill on entry.
     //
     selectIntv(IntvIn);
-    SlotIndex Idx = leaveIntvAtTop(*MBB);
+
+    // The top of the block is the earliest legal place for the copy that
+    // leaves the interval, not the best one. The copy has to be guarded by
+    // whatever makes its source readable, and on a target with in-order
+    // memory counters that guard depends on where the copy stands: a value
+    // defined by a load that is still outstanding costs a counter wait right
+    // after the burst that issued it, and less of one further down the block.
+    // Sinking costs nothing here -- the block is live-through with no uses,
+    // and every slot up to the first interference is one the register sits
+    // idle in anyway.
+    SlotIndex Latest;
+    for (MachineBasicBlock::iterator It = SA.getLastSplitPointIter(MBB);
+         It != MBB->begin(); --It) {
+      if (It == MBB->end() || It->isDebugInstr() || LIS.isNotInMIMap(*It))
+        continue;
+      Latest = LIS.getInstructionIndex(*It);
+      break;
+    }
+    if (LeaveBefore && LeaveBefore < Latest)
+      Latest = LeaveBefore;
+
+    SlotIndex Idx;
+    if (EnableLateLeave && Latest.isValid() && Latest > Start) {
+      Idx = leaveIntvBefore(Latest);
+      useIntv(Start, Idx);
+    } else {
+      Idx = leaveIntvAtTop(*MBB);
+    }
     assert((!LeaveBefore || Idx <= LeaveBefore) && "Interference");
     (void)Idx;
     return;

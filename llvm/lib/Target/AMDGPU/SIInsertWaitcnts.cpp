@@ -36,7 +36,11 @@
 #include "llvm/CodeGen/MachinePostDominators.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/InitializePasses.h"
+#include "llvm/CodeGen/MachineInstrBundle.h"
 #include "llvm/TargetParser/AMDGPUTargetParser.h"
+#include <limits>
+#include <numeric>
+#include <optional>
 
 using namespace llvm;
 
@@ -73,6 +77,36 @@ static cl::opt<bool> VaVdstTotalOrderFlag(
              "eight or more destination VGPRs) even though the bracket mixes "
              "VALU pipeline classes"),
     cl::init(true), cl::Hidden);
+
+static cl::opt<bool> ReorderDSLoadsByUseFlag(
+    "amdgpu-waitcnt-reorder-ds-loads",
+    cl::desc("Reorder a run of independent LDS loads so the ones consumed "
+             "soonest are issued first, which makes the in-order DS counter "
+             "wait that guards them shallower"),
+    cl::init(true), cl::Hidden);
+
+static cl::opt<bool> ReorderDSLoadsAcrossSchedBarrier(
+    "amdgpu-waitcnt-reorder-ds-loads-across-sched-barrier",
+    cl::desc("Let -amdgpu-waitcnt-reorder-ds-loads permute whole groups of LDS "
+             "loads that are separated only by `sched_barrier 0`. The barriers "
+             "stay where they are, so the burst stays clustered the way the "
+             "source asked; only the order of the groups inside it changes"),
+    cl::init(true), cl::Hidden);
+
+static cl::opt<unsigned> ReorderDSLoadsMinRun(
+    "amdgpu-waitcnt-reorder-ds-loads-min",
+    cl::desc("Smallest run of LDS loads that "
+             "-amdgpu-waitcnt-reorder-ds-loads will touch. Short runs are "
+             "normally a loop-body refill whose issue order already matches "
+             "the order it is consumed in; the pathology needs a deep "
+             "prefetch burst"),
+    cl::init(6), cl::Hidden);
+
+static cl::opt<unsigned> ReorderDSLoadsUseWindow(
+    "amdgpu-waitcnt-reorder-ds-loads-window",
+    cl::desc("Instruction budget used when looking for the first consumer of "
+             "an LDS load reordered by -amdgpu-waitcnt-reorder-ds-loads"),
+    cl::init(512), cl::Hidden);
 
 namespace {
 
@@ -445,6 +479,8 @@ public:
   bool isVMEMOrFlatVMEM(const MachineInstr &MI) const;
   bool isDSRead(const MachineInstr &MI) const;
   bool mayStoreIncrementingDSCNT(const MachineInstr &MI) const;
+  bool reorderDSLoadsByUseDistance();
+
   bool run();
 
   bool isAsync(const MachineInstr &MI) const {
@@ -3664,6 +3700,310 @@ SIInsertWaitcntsPass::run(MachineFunction &MF,
       .preserve<AAManager>();
 }
 
+// A run of LDS loads retires in issue order, so the DS counter wait that
+// guards one of them says "at most N DS ops still outstanding", where N is the
+// number of DS ops issued after it. The load issued *last* in a run therefore
+// has N = 0: anything that consumes it drains the whole run.
+//
+// Software-pipelined kernels hit this when a deep LDS prefetch is issued at
+// the bottom of a loop latch and one fragment of it is consumed right at the
+// top of the next iteration -- typically through a copy the register allocator
+// inserted when it split the loop-carried value, which it has no choice but to
+// do once the fragment's register class is nearly exhausted. If that fragment
+// happens to be issued last, its guard degenerates to `s_wait_dscnt 0x0` a
+// handful of instructions after the burst, which serialises the whole prefetch
+// and makes the graded waits further down the body dead.
+//
+// Issue order inside such a run is free: the loads are independent, and LDS
+// loads cannot be observably reordered against each other. So sort each run by
+// how far away the first consumer of its result is. Consumption order then
+// matches issue order and every guarding wait is as shallow as the hardware
+// allows. Nothing else changes: the waits for the other loads in the run shift
+// by a constant but still name the same instant in time.
+bool SIInsertWaitcnts::reorderDSLoadsByUseDistance() {
+  if (!ReorderDSLoadsByUseFlag)
+    return false;
+
+  constexpr unsigned NoUse = std::numeric_limits<unsigned>::max();
+  const unsigned Window = ReorderDSLoadsUseWindow;
+  bool Modified = false;
+
+  // True if \p MI may be moved within a run of LDS loads.
+  auto IsReorderableDSLoad = [&](const MachineInstr &MI) {
+    if (!TII.isDS(MI) || !MI.mayLoad() || MI.mayStore())
+      return false;
+    if (MI.hasUnmodeledSideEffects() || MI.hasOrderedMemoryRef())
+      return false;
+    unsigned NumDefs = 0;
+    for (const MachineOperand &MO : MI.operands()) {
+      if (!MO.isReg())
+        continue;
+      if (!MO.getReg().isPhysical())
+        return false;
+      if (MO.isDef()) {
+        // An implicit def would have to be disjoint too; just bail out.
+        if (MO.isImplicit() || MO.isTied() || MO.isEarlyClobber())
+          return false;
+        ++NumDefs;
+      }
+    }
+    return NumDefs == 1;
+  };
+
+  // The VGPR MSB state that the GFX12 encoding lowering later derives from an
+  // operand. Permuting a run must not change the MSB sequence, so require a
+  // single MSB value across the whole run.
+  auto GetMSBs = [&](const MachineOperand &MO) -> std::optional<unsigned> {
+    if (!MO.isReg())
+      return std::nullopt;
+    MCRegister Reg = MO.getReg();
+    const TargetRegisterClass *RC = TRI.getPhysRegBaseClass(Reg);
+    if (!RC || !TRI.isVGPRClass(RC))
+      return std::nullopt;
+    return TRI.getHWRegIndex(Reg) >> 8;
+  };
+
+  // The loads must be mutually independent: none may read a register another
+  // writes (addresses), and no two may write overlapping registers.
+  auto IsIndependent = [&](ArrayRef<MachineInstr *> Run) {
+    for (unsigned A = 0, N = Run.size(); A != N; ++A) {
+      Register DefA = Run[A]->getOperand(0).getReg();
+      for (unsigned B = 0; B != N; ++B) {
+        if (A == B)
+          continue;
+        if (Run[B]->readsRegister(DefA, &TRI) ||
+            TRI.regsOverlap(Run[B]->getOperand(0).getReg(), DefA))
+          return false;
+      }
+    }
+    return true;
+  };
+
+  auto HasUniformMSBs = [&](ArrayRef<MachineInstr *> Run) {
+    std::optional<unsigned> RunMSBs;
+    for (const MachineInstr *MI : Run)
+      for (const MachineOperand &MO : MI->operands())
+        if (std::optional<unsigned> MSBs = GetMSBs(MO)) {
+          if (!RunMSBs)
+            RunMSBs = MSBs;
+          else if (*RunMSBs != *MSBs)
+            return false;
+        }
+    return true;
+  };
+
+  // Distance, in instructions, from \p Start to the first consumer of each
+  // load's result. Walks the CFG forward, re-entering a block only when a
+  // shorter path reaches it. A bundle counts as one instruction, and its
+  // header carries the aggregated operands of its body.
+  auto ComputeUseDistances = [&](ArrayRef<MachineInstr *> Run,
+                                 MachineBasicBlock &MBB,
+                                 MachineBasicBlock::iterator Start,
+                                 SmallVectorImpl<unsigned> &Dist) {
+    Dist.assign(Run.size(), NoUse);
+    unsigned Unresolved = Run.size();
+    SmallVector<bool, 16> Dead(Run.size(), false);
+
+    auto ScanBlock = [&](MachineBasicBlock &BB, MachineBasicBlock::iterator It,
+                         unsigned D) {
+      for (auto E = BB.end(); It != E && D < Window; ++It) {
+        if (It->isDebugInstr())
+          continue;
+        ++D;
+        for (unsigned K = 0, N = Run.size(); K != N; ++K) {
+          if (Dead[K] || Dist[K] <= D)
+            continue;
+          Register Def = Run[K]->getOperand(0).getReg();
+          if (It->readsRegister(Def, &TRI)) {
+            if (Dist[K] == NoUse)
+              --Unresolved;
+            Dist[K] = D;
+          } else if (Dist[K] == NoUse && It->modifiesRegister(Def, &TRI)) {
+            // Overwritten before any consumer: its issue position is free.
+            Dead[K] = true;
+            --Unresolved;
+          }
+        }
+      }
+      return D;
+    };
+
+    unsigned D = ScanBlock(MBB, Start, 0);
+    if (!Unresolved || D >= Window)
+      return Dead;
+
+    DenseMap<MachineBasicBlock *, unsigned> BestEntry;
+    SmallVector<std::pair<MachineBasicBlock *, unsigned>, 8> Worklist;
+    for (MachineBasicBlock *Succ : MBB.successors())
+      Worklist.emplace_back(Succ, D);
+
+    while (!Worklist.empty() && Unresolved) {
+      auto [BB, Entry] = Worklist.pop_back_val();
+      if (Entry >= Window)
+        continue;
+      auto It = BestEntry.find(BB);
+      if (It != BestEntry.end() && It->second <= Entry)
+        continue;
+      BestEntry[BB] = Entry;
+      unsigned BD = ScanBlock(*BB, BB->begin(), Entry);
+      if (BD < Window)
+        for (MachineBasicBlock *Succ : BB->successors())
+          Worklist.emplace_back(Succ, BD);
+    }
+    return Dead;
+  };
+
+  // Returns the permutation of \p Run by increasing first-use distance, or
+  // an empty vector when the run is already in that order.
+  auto PlanReorder = [&](ArrayRef<MachineInstr *> Run, MachineBasicBlock &MBB,
+                         MachineBasicBlock::iterator After) {
+    SmallVector<unsigned, 16> Order;
+    if (Run.size() < 3 || !HasUniformMSBs(Run) || !IsIndependent(Run))
+      return Order;
+
+    SmallVector<unsigned, 16> Dist;
+    SmallVector<bool, 16> Dead = ComputeUseDistances(Run, MBB, After, Dist);
+
+    Order.resize(Run.size());
+    std::iota(Order.begin(), Order.end(), 0);
+    stable_sort(Order, [&](unsigned A, unsigned B) {
+      return (Dead[A] ? NoUse : Dist[A]) < (Dead[B] ? NoUse : Dist[B]);
+    });
+    LLVM_DEBUG({
+      dbgs() << "DS-load run of " << Run.size() << " in "
+             << printMBBReference(MBB) << ", use distances:";
+      for (unsigned K = 0, N = Run.size(); K != N; ++K)
+        dbgs() << ' ' << (Dead[K] ? NoUse : Dist[K]);
+      dbgs() << (is_sorted(Order) ? " (already ordered)" : " -> reordering")
+             << '\n';
+    });
+    if (is_sorted(Order))
+      Order.clear();
+    return Order;
+  };
+
+  for (MachineBasicBlock &MBB : MF) {
+    for (auto I = MBB.begin(), E = MBB.end(); I != E;) {
+      // A clause the post-RA bundler formed: reorder inside the bundle.
+      if (I->isBundle()) {
+        SmallVector<MachineInstr *, 16> Run;
+        auto MII = std::next(I.getInstrIterator());
+        auto IE = MBB.instr_end();
+        for (; MII != IE && MII->isBundledWithPred(); ++MII)
+          Run.push_back(&*MII);
+        MachineInstr &Bundle = *I;
+        ++I;
+        if (Run.empty() || !all_of(Run, [&](const MachineInstr *MI) {
+              return IsReorderableDSLoad(*MI);
+            }))
+          continue;
+        SmallVector<unsigned, 16> Order = PlanReorder(Run, MBB, I);
+        if (Order.empty())
+          continue;
+        // Rebuild the bundle around the permuted loads.
+        for (MachineInstr *MI : Run) {
+          MI->unbundleFromPred();
+          MI->unbundleFromSucc();
+        }
+        Bundle.eraseFromParent();
+        for (MachineInstr *MI : Run)
+          MI->removeFromParent();
+        auto InsertAt = I.getInstrIterator();
+        for (unsigned K : Order)
+          MBB.insert(InsertAt, Run[K]);
+        finalizeBundle(MBB, Run[Order.front()]->getIterator(), InsertAt);
+        Modified = true;
+        continue;
+      }
+
+      if (!IsReorderableDSLoad(*I) || I->isBundled()) {
+        ++I;
+        continue;
+      }
+
+      // Collect the burst as groups of loads. `sched_barrier 0` between groups
+      // keeps the burst clustered; it does not say which group goes first, and
+      // the barriers themselves stay put below, so stepping over one here only
+      // permutes groups inside the region the source pinned.
+      SmallVector<SmallVector<MachineInstr *, 2>, 8> Groups;
+      SmallVector<MachineInstr *, 8> Seps;
+      Groups.emplace_back();
+      while (I != E && !I->isBundled()) {
+        if (IsReorderableDSLoad(*I)) {
+          Groups.back().push_back(&*I);
+          ++I;
+          continue;
+        }
+        if (ReorderDSLoadsAcrossSchedBarrier && !Groups.back().empty() &&
+            I->getOpcode() == AMDGPU::SCHED_BARRIER && I->getOperand(0).isImm() &&
+            I->getOperand(0).getImm() == 0) {
+          // Only step over a separator that another load follows.
+          auto Next = std::next(I);
+          if (Next != E && !Next->isBundled() && IsReorderableDSLoad(*Next)) {
+            Seps.push_back(&*I);
+            Groups.emplace_back();
+            I = Next;
+            continue;
+          }
+        }
+        break;
+      }
+      if (Groups.back().empty())
+        Groups.pop_back();
+
+      SmallVector<MachineInstr *, 16> Run;
+      for (auto &G : Groups)
+        append_range(Run, G);
+      SmallVector<unsigned, 16> Order = PlanReorder(Run, MBB, I);
+      if (Order.empty())
+        continue;
+
+      if (Groups.size() == 1) {
+        for (MachineInstr *MI : Run)
+          MI->removeFromParent();
+        for (unsigned K : Order)
+          MBB.insert(I, Run[K]);
+        Modified = true;
+        continue;
+      }
+
+      // Group-wise: a group's distance is its earliest-consumed member, and a
+      // group only moves as a whole, so the separators keep their positions.
+      SmallVector<unsigned, 16> Rank(Run.size());
+      for (unsigned R = 0, N = Order.size(); R != N; ++R)
+        Rank[Order[R]] = R;
+      SmallVector<unsigned, 8> GroupOrder(Groups.size());
+      std::iota(GroupOrder.begin(), GroupOrder.end(), 0);
+      SmallVector<unsigned, 8> GroupRank(Groups.size());
+      for (unsigned G = 0, Base = 0; G != Groups.size(); ++G) {
+        unsigned Best = std::numeric_limits<unsigned>::max();
+        for (unsigned K = 0; K != Groups[G].size(); ++K)
+          Best = std::min(Best, Rank[Base + K]);
+        GroupRank[G] = Best;
+        Base += Groups[G].size();
+      }
+      stable_sort(GroupOrder,
+                  [&](unsigned A, unsigned B) { return GroupRank[A] < GroupRank[B]; });
+      if (is_sorted(GroupOrder))
+        continue;
+
+      for (MachineInstr *MI : Run)
+        MI->removeFromParent();
+      for (MachineInstr *Sep : Seps)
+        Sep->removeFromParent();
+      for (unsigned N = 0; N != GroupOrder.size(); ++N) {
+        for (MachineInstr *MI : Groups[GroupOrder[N]])
+          MBB.insert(I, MI);
+        if (N + 1 != GroupOrder.size())
+          MBB.insert(I, Seps[N]);
+      }
+      Modified = true;
+    }
+  }
+
+  return Modified;
+}
+
 bool SIInsertWaitcnts::run() {
   const SIMachineFunctionInfo *MFI = MF.getInfo<SIMachineFunctionInfo>();
 
@@ -3693,7 +4033,7 @@ bool SIInsertWaitcnts::run() {
 
   SmemAccessCounter = getCounterFromEvent(HWEvents::SMEM_ACCESS);
 
-  bool Modified = false;
+  bool Modified = reorderDSLoadsByUseDistance();
 
   MachineBasicBlock &EntryBB = MF.front();
 
