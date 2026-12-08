@@ -526,14 +526,24 @@ public:
 
   float
   getSpillWeightScaleFactor(const TargetRegisterClass *RC) const override {
-    // Prioritize VGPR_32_Lo256 over other classes which may occupy registers
-    // beyond v256.
+    // A value confined to the low 256 VGPRs draws on a sub-file that cannot
+    // grow: once v0-v255 are all live across its range, the allocator has
+    // nowhere to put it even with the whole upper half free, and the only
+    // thing left is a scratch spill. Values that are *not* so confined have
+    // that escape hatch, so weigh a caged range above them and let it evict
+    // rather than spill.
     return AMDGPUGenRegisterInfo::getSpillWeightScaleFactor(RC) *
-           ((RC == &AMDGPU::VGPR_32_Lo256RegClass ||
-             RC == &AMDGPU::VReg_64_Lo256_Align2RegClass)
-                ? 2.0
-                : 1.0);
+           (isLo256Class(RC) ? getLo256SpillWeightScale() : 1.0f);
   }
+
+  /// True for a VGPR class restricted to v0-v255.
+  bool isLo256Class(const TargetRegisterClass *RC) const {
+    if (!RC || !isVGPRClass(RC))
+      return false;
+    return RC == getAlignedLo256VGPRClassForBitWidth(getRegSizeInBits(*RC));
+  }
+
+  static float getLo256SpillWeightScale();
 };
 
 } // End namespace llvm

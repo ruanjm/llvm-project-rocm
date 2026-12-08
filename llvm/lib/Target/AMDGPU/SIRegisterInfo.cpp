@@ -3845,6 +3845,21 @@ SIRegisterInfo::getVGPRClassForBitWidth(unsigned BitWidth) const {
                                 : getAnyVGPRClassForBitWidth(BitWidth);
 }
 
+// 8 rather than the 2 this started at: at 2 a caged range's eviction budget
+// still sat below the unconfined ranges holding v0-v255, so it could not
+// displace any of them and went to scratch instead. 8, 32 and 128 all produce
+// identical code on the kernel this was found on, so the value sits on a wide
+// plateau -- it is a threshold in a comparison, not a dial that keeps buying
+// more.
+static cl::opt<float> Lo256SpillWeightScale(
+    "amdgpu-lo256-spill-weight-scale", cl::Hidden, cl::init(8.0),
+    cl::desc("Spill-weight multiplier for a VGPR live range confined to the "
+             "low 256 registers. Above 1 it makes such a range evict an "
+             "unconfined one -- which can move to the upper half -- instead "
+             "of spilling to scratch"));
+
+float SIRegisterInfo::getLo256SpillWeightScale() { return Lo256SpillWeightScale; }
+
 const TargetRegisterClass *
 SIRegisterInfo::getAlignedLo256VGPRClassForBitWidth(unsigned BitWidth) const {
   if (BitWidth <= 32)
