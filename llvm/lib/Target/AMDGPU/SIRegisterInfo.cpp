@@ -4585,8 +4585,27 @@ void SIRegisterInfo::filterAndSortForAntiHintedRegs(
     return;
 
   const MachineRegisterInfo &MRI = MF.getRegInfo();
-  assert(hasVectorRegisters(MRI.getRegClass(VirtReg)) &&
-         "SGPR anti-hints are not handled");
+  const TargetRegisterClass *VirtRC = MRI.getRegClass(VirtReg);
+
+  if (!hasVectorRegisters(VirtRC)) {
+    assert(isSGPRClass(VirtRC) && "unexpected anti-hinted register class");
+    // The scalar file has no occupancy budget to stay inside from GFX10 on, so
+    // unlike the vector case there is nothing to weigh the anti-hint against:
+    // every register of the class is equally cheap and the hinted ones simply
+    // go last. Before GFX10 the SGPR count does set occupancy, and there is no
+    // budget model for it here, so leave the order alone.
+    if (AMDGPU::IsaInfo::isSGPROccupancyLimited(ST))
+      return;
+    [[maybe_unused]] auto *PartitionPoint = std::stable_partition(
+        CustomOrder.begin(), CustomOrder.end(), [&](MCPhysReg Reg) {
+          return !isAntiHintedReg(Reg, AntiHintedRegUnits);
+        });
+    LLVM_DEBUG(dbgs() << "Added "
+                      << std::distance(CustomOrder.begin(), PartitionPoint)
+                      << " non-anti-hinted scalar registers first\n");
+    return;
+  }
+
   unsigned NumVGPRs = 0;
   unsigned NumAGPRs = 0;
 

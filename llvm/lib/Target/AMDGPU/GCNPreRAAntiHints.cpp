@@ -37,6 +37,7 @@ enum class AntiHintRule {
   WMMAWAW,
   TransWAR,
   MemAddrWAR,
+  ScalarAddrWAR,
   VAVdstWAR,
   All,
 };
@@ -59,6 +60,9 @@ static cl::list<AntiHintRule> AntiHintRuleSelection(
                           "TRANS source write-after-read"),
                clEnumValN(AntiHintRule::MemAddrWAR, "mem-addr-war",
                           "Memory address/data write-after-read (s_wait_xcnt)"),
+               clEnumValN(AntiHintRule::ScalarAddrWAR, "scalar-addr-war",
+                          "Scalar memory address/descriptor write-after-read "
+                          "(s_wait_xcnt)"),
                clEnumValN(AntiHintRule::VAVdstWAR, "va-vdst-war",
                           "VALU source write-after-read by a load "
                           "(s_wait_alu va_vdst)"),
@@ -72,6 +76,15 @@ static cl::opt<bool>
                                     "operands and subsequent VGPR writes to "
                                     "avoid wait xcnt."),
                            cl::init(true));
+
+// Off by default: see the rule below. It does what it says -- the s_wait_xcnt
+// goes away -- but the scalar file is small, and on a kernel that is already
+// close to filling it the allocation it forces instead is worse than the wait.
+static cl::opt<bool> EnableAntiHintsForScalarAddr(
+    "amdgpu-anti-hints-for-scalar-addr", cl::Hidden,
+    cl::desc("Enable Anti-Hints for the scalar registers a memory instruction "
+             "reads and a later scalar write, to avoid wait xcnt."),
+    cl::init(false));
 
 static cl::opt<bool>
     EnableAntiHintsForVAVdst("amdgpu-anti-hints-for-va-vdst", cl::Hidden,
@@ -88,6 +101,13 @@ static cl::opt<unsigned>
                        cl::desc("Number of later memory instructions an "
                                 "address anti-hint stays open."),
                        cl::init(16));
+
+static cl::opt<unsigned> ScalarAddrAntiHintWindow(
+    "amdgpu-scalar-addr-anti-hint-window", cl::Hidden,
+    cl::desc("Number of later memory instructions a scalar address anti-hint "
+             "stays open. The scalar file is small, so keeping one open costs "
+             "more pressure than the vector equivalent."),
+    cl::init(16));
 
 namespace {
 
@@ -125,60 +145,71 @@ HazardClassMask getInstHazardClass(const MachineInstr &MI,
   if (MI.mayLoad())
     Mask |= HC::Load;
   for (const MachineOperand &MO : MI.defs()) {
-    if (MO.isReg() && MO.getReg().isVirtual() &&
-        Ctx.TRI->hasVGPRs(Ctx.MRI->getRegClass(MO.getReg()))) {
+    if (!MO.isReg() || !MO.getReg().isVirtual())
+      continue;
+    const TargetRegisterClass *RC = Ctx.MRI->getRegClass(MO.getReg());
+    if (Ctx.TRI->hasVGPRs(RC))
       Mask |= HC::WritesVGPR;
+    else if (SIRegisterInfo::isSGPRClass(RC))
+      Mask |= HC::WritesSGPR;
+    if ((Mask & (HC::WritesVGPR | HC::WritesSGPR)) ==
+        (HC::WritesVGPR | HC::WritesSGPR))
       break;
-    }
   }
 
   return Mask;
 }
 
-bool isVirtualVGPR(const HazardContext &Ctx, const MachineOperand &MO) {
+bool isVirtualInFile(const HazardContext &Ctx, const MachineOperand &MO,
+                     HazardRegFile File) {
   if (!MO.isReg() || !MO.getReg().isVirtual())
     return false;
-  return Ctx.TRI->hasVGPRs(Ctx.MRI->getRegClass(MO.getReg()));
+  const TargetRegisterClass *RC = Ctx.MRI->getRegClass(MO.getReg());
+  return File == HazardRegFile::VGPR ? Ctx.TRI->hasVGPRs(RC)
+                                     : SIRegisterInfo::isSGPRClass(RC);
 }
 
 void collectOperandRegs(const MachineInstr &MI, HazardOperand Op,
-                        const HazardContext &Ctx,
+                        HazardRegFile File, const HazardContext &Ctx,
                         SmallVectorImpl<Register> &Out) {
+  auto inFile = [&](const MachineOperand &MO) {
+    return isVirtualInFile(Ctx, MO, File);
+  };
   const SIInstrInfo &TII = *Ctx.TII;
   switch (Op) {
   case HazardOperand::None:
     break;
   case HazardOperand::Def:
     for (const MachineOperand &MO : MI.all_defs()) {
-      if (isVirtualVGPR(Ctx, MO))
+      if (inFile(MO))
         Out.push_back(MO.getReg());
     }
     break;
   case HazardOperand::Src0:
     if (const MachineOperand *MO =
             TII.getNamedOperand(MI, AMDGPU::OpName::src0)) {
-      if (isVirtualVGPR(Ctx, *MO))
+      if (inFile(*MO))
         Out.push_back(MO->getReg());
     }
     break;
   case HazardOperand::Src1:
     if (const MachineOperand *MO =
             TII.getNamedOperand(MI, AMDGPU::OpName::src1)) {
-      if (isVirtualVGPR(Ctx, *MO))
+      if (inFile(*MO))
         Out.push_back(MO->getReg());
     }
     break;
   case HazardOperand::Src2:
     if (const MachineOperand *MO =
             TII.getNamedOperand(MI, AMDGPU::OpName::src2)) {
-      if (isVirtualVGPR(Ctx, *MO))
+      if (inFile(*MO))
         Out.push_back(MO->getReg());
     }
     break;
   case HazardOperand::Src0Src1:
     for (AMDGPU::OpName Name : {AMDGPU::OpName::src0, AMDGPU::OpName::src1}) {
       if (const MachineOperand *MO = TII.getNamedOperand(MI, Name)) {
-        if (isVirtualVGPR(Ctx, *MO))
+        if (inFile(*MO))
           Out.push_back(MO->getReg());
       }
     }
@@ -186,14 +217,14 @@ void collectOperandRegs(const MachineInstr &MI, HazardOperand Op,
   case HazardOperand::Idx:
     if (const MachineOperand *MO =
             TII.getNamedOperand(MI, AMDGPU::OpName::idx)) {
-      if (isVirtualVGPR(Ctx, *MO))
+      if (inFile(*MO))
         Out.push_back(MO->getReg());
     }
     break;
   case HazardOperand::Vaddr:
     if (const MachineOperand *MO =
             TII.getNamedOperand(MI, AMDGPU::OpName::vaddr)) {
-      if (isVirtualVGPR(Ctx, *MO))
+      if (inFile(*MO))
         Out.push_back(MO->getReg());
     }
     break;
@@ -201,14 +232,14 @@ void collectOperandRegs(const MachineInstr &MI, HazardOperand Op,
     for (AMDGPU::OpName Name :
          {AMDGPU::OpName::src0, AMDGPU::OpName::src1, AMDGPU::OpName::src2}) {
       if (const MachineOperand *MO = TII.getNamedOperand(MI, Name)) {
-        if (isVirtualVGPR(Ctx, *MO))
+        if (inFile(*MO))
           Out.push_back(MO->getReg());
       }
     }
     break;
   case HazardOperand::AnyUse:
     for (const MachineOperand &MO : MI.all_uses()) {
-      if (isVirtualVGPR(Ctx, MO))
+      if (inFile(MO))
         Out.push_back(MO.getReg());
     }
     break;
@@ -392,6 +423,11 @@ bool isAddrWARRuleEnabled(const HazardContext &Ctx) {
          ruleSelected(AntiHintRule::MemAddrWAR);
 }
 
+bool isScalarAddrWARRuleEnabled(const HazardContext &Ctx) {
+  return EnableAntiHintsForScalarAddr && hasGFX1250Insts(Ctx) &&
+         ruleSelected(AntiHintRule::ScalarAddrWAR);
+}
+
 bool isVAVdstWARRuleEnabled(const HazardContext &Ctx) {
   return EnableAntiHintsForVAVdst && hasGFX1250Insts(Ctx) &&
          ruleSelected(AntiHintRule::VAVdstWAR);
@@ -438,8 +474,9 @@ public:
     RuleBuilder(HazardRuleSet &S, unsigned Idx) : S(S), Idx(Idx) {}
 
     RuleBuilder &producer(ClassMatch M, HazardOperand Op,
-                          InstPredicate Predicate = nullptr) {
-      rule().Producer = {M, Op, Predicate};
+                          InstPredicate Predicate = nullptr,
+                          HazardRegFile File = HazardRegFile::VGPR) {
+      rule().Producer = {M, Op, Predicate, File};
       return *this;
     }
 
@@ -452,9 +489,10 @@ public:
     consumer(ClassMatch M, HazardOperand Op, WindowSpec Window,
              HazardClassMask CountMask = 0,
              AntiHintDirection Direction = AntiHintDirection::OneDirectional,
-             InstPredicate Predicate = nullptr) {
+             InstPredicate Predicate = nullptr,
+             HazardRegFile File = HazardRegFile::VGPR) {
       rule().Consumers.push_back(
-          {{M, Op, Predicate}, Window, CountMask, Direction});
+          {{M, Op, Predicate, File}, Window, CountMask, Direction});
       return *this;
     }
 
@@ -548,6 +586,43 @@ SmallVector<HazardAntiHintRule, 0> buildAntiHintsRules() {
       .consumer({HC::WritesVGPR}, HO::Def, {0, &AddrAntiHintWindow}, HC::VMEM,
                 AntiHintDirection::Symmetric);
 
+  // Scalar address WAR.
+  //
+  // A memory instruction reads its descriptor, address and soffset some time
+  // after it issues, and XCNT is what counts those reads. Writing one of them
+  // before the read has happened is a write-after-read hazard that only
+  // s_wait_xcnt guards -- and once an SMEM instruction is in flight XCNT
+  // decrements out of order, so that guard is s_wait_xcnt 0x0: a full drain of
+  // every outstanding memory instruction, however near the front of the queue
+  // the one holding the register is.
+  //
+  // The allocator has no reason not to walk into that. The address operand dies
+  // at the memory instruction, the register goes back on the free list, and
+  // greedy hands out the lowest free register -- the one it has just taken
+  // back. A paged FMHA kernel prefetching page indices with two
+  // s_buffer_load_b512 has the soffsets of both reassigned one and three
+  // instructions later, draining the prefetch it had only just issued, with
+  // forty scalar registers free across the whole window.
+  //
+  // This is the scalar half of the address WAR rule above, which only covers
+  // the VGPR file.
+  //
+  // Off by default. Unlike the vector file the scalar one is small and has no
+  // occupancy budget to trade against, so on a kernel already close to filling
+  // it the allocation this forces costs more than the drain it removes. On the
+  // FMHA kernel above it removes every one of the eight waits and five of the
+  // sixty-three scalar spills -- and puts eight v_readlane reloads at the top
+  // of a hot KV body that had none, for +3.05% (3/3 paired). Measured over six
+  // shapes on gfx1250: +3.05% and +1.37% on the two paged long-context ones,
+  // -1.58% on short-q-into-long-cache, and inside the spread on the other
+  // three. Turning it on by default wants a scalar-pressure guard first.
+  S.addRule()
+      .enabledIf(isScalarAddrWARRuleEnabled)
+      .producer({HC::VMEM | HC::SMEM}, HO::AnyUse, nullptr, HazardRegFile::SGPR)
+      .consumer({HC::WritesSGPR}, HO::Def, {0, &ScalarAddrAntiHintWindow},
+                HC::VMEM | HC::SMEM, AntiHintDirection::Symmetric, nullptr,
+                HazardRegFile::SGPR);
+
   // VA_VDST WAR.
   S.addRule()
       .enabledIf(isVAVdstWARRuleEnabled)
@@ -635,7 +710,7 @@ private:
 
       SmallVector<Register, 4> Regs;
       // Collect the producer regs.
-      collectOperandRegs(MI, Rule.Producer.Op, Ctx, Regs);
+      collectOperandRegs(MI, Rule.Producer.Op, Rule.Producer.File, Ctx, Regs);
       if (Regs.empty())
         continue;
       for (unsigned ConsumerIdx = 0, E = Rule.Consumers.size();
@@ -741,7 +816,7 @@ private:
       return;
     SmallVector<Register, 4> ConsumerRegs;
     // Collect the consumer regs.
-    collectOperandRegs(MI, CT.Side.Op, Ctx, ConsumerRegs);
+    collectOperandRegs(MI, CT.Side.Op, CT.Side.File, Ctx, ConsumerRegs);
     if (ConsumerRegs.empty())
       return;
     SlotIndex Slot = Ctx.LIS->getInstructionIndex(MI).getRegSlot();

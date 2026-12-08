@@ -46,6 +46,7 @@ enum : HazardClassMask {
   WritesVGPR = 1u << 11,
   RawVALU = 1u << 12,
   LDSDMA = 1u << 13,
+  WritesSGPR = 1u << 14,
 };
 } // namespace HazardClass
 
@@ -60,6 +61,14 @@ enum class HazardOperand : uint8_t {
   Vaddr,
   AnySrc,
   AnyUse,
+};
+
+// Which register file a rule's operands are drawn from. A hazard between a
+// memory instruction and a later write exists in both files, but the registers
+// that can collide are only ever within one of them.
+enum class HazardRegFile : uint8_t {
+  VGPR,
+  SGPR,
 };
 
 enum class AntiHintDirection : uint8_t {
@@ -108,6 +117,7 @@ struct HazardSide {
   ClassMatch Match;
   HazardOperand Op = HazardOperand::None;
   InstPredicate Predicate = nullptr;
+  HazardRegFile File = HazardRegFile::VGPR;
 };
 
 // Length of a hazard window in wait states.
