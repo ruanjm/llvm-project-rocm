@@ -78,8 +78,8 @@ static cl::opt<bool>
                            cl::init(true));
 
 // Off by default: see the rule below. It does what it says -- the s_wait_xcnt
-// goes away -- but the scalar file is small, and on a kernel that is already
-// close to filling it the allocation it forces instead is worse than the wait.
+// goes away -- but what the allocation it forces instead is worth varies in
+// sign from kernel to kernel, and nothing available here predicts which.
 static cl::opt<bool> EnableAntiHintsForScalarAddr(
     "amdgpu-anti-hints-for-scalar-addr", cl::Hidden,
     cl::desc("Enable Anti-Hints for the scalar registers a memory instruction "
@@ -607,15 +607,22 @@ SmallVector<HazardAntiHintRule, 0> buildAntiHintsRules() {
   // This is the scalar half of the address WAR rule above, which only covers
   // the VGPR file.
   //
-  // Off by default. Unlike the vector file the scalar one is small and has no
-  // occupancy budget to trade against, so on a kernel already close to filling
-  // it the allocation this forces costs more than the drain it removes. On the
-  // FMHA kernel above it removes every one of the eight waits and five of the
-  // sixty-three scalar spills -- and puts eight v_readlane reloads at the top
-  // of a hot KV body that had none, for +3.05% (3/3 paired). Measured over six
-  // shapes on gfx1250: +3.05% and +1.37% on the two paged long-context ones,
-  // -1.58% on short-q-into-long-cache, and inside the spread on the other
-  // three. Turning it on by default wants a scalar-pressure guard first.
+  // Off by default, because what it costs is not predictable from anything
+  // visible here. On the FMHA kernel above it removes every one of the eight
+  // waits and five of the sixty-three scalar spills -- and puts eight
+  // v_readlane reloads at the top of a hot KV body that had none, for +3.05%
+  // (3/3 paired). Measured over six shapes on gfx1250: +3.05% and +1.37% on two
+  // paged long-context ones, -1.58% on short-q-into-long-cache, and inside the
+  // spread on the other three.
+  //
+  // Scalar pressure is not the discriminator, which is the first thing it looks
+  // like: those three paged shapes all sit at the same saturated 105 of 106
+  // scalar registers, and the shape it helps spills more ranges with the rule
+  // on, not fewer. A cutoff on pressure makes one decision for all three and is
+  // wrong for one of them -- and measured, at any setting that engages at all
+  // it emits exactly the code this default already emits. Turning it on by
+  // default needs something that can tell where the code it moves sits in the
+  // dynamic profile, which allocation time cannot see.
   S.addRule()
       .enabledIf(isScalarAddrWARRuleEnabled)
       .producer({HC::VMEM | HC::SMEM}, HO::AnyUse, nullptr, HazardRegFile::SGPR)
