@@ -64,6 +64,17 @@ static cl::opt<bool> ExpertSchedulingModeFlag(
     cl::desc("Enable expert scheduling mode 2 for all functions (GFX12+ only)"),
     cl::init(false), cl::Hidden);
 
+bool llvm::AMDGPU::isExpertSchedulingMode(const MachineFunction &MF) {
+  const GCNSubtarget &ST = MF.getSubtarget<GCNSubtarget>();
+  if (!ST.hasExtendedWaitCounts() || !ST.hasExpertSchedulingMode())
+    return false;
+  return ExpertSchedulingModeFlag.getNumOccurrences()
+             ? ExpertSchedulingModeFlag
+             : MF.getFunction()
+                   .getFnAttribute("amdgpu-expert-scheduling-mode")
+                   .getValueAsBool();
+}
+
 static cl::opt<bool> SkipImplicitSuperRegFlag(
     "amdgpu-waitcnt-skip-implicit-superreg",
     cl::desc("Ignore implicit super-register operands when scoring VA_VDST and "
@@ -4129,12 +4140,7 @@ bool SIInsertWaitcnts::run() {
   Limits = AMDGPU::HardwareLimits(IV);
 
   if (ST.hasExtendedWaitCounts()) {
-    IsExpertMode = ST.hasExpertSchedulingMode() &&
-                   (ExpertSchedulingModeFlag.getNumOccurrences()
-                        ? ExpertSchedulingModeFlag
-                        : MF.getFunction()
-                              .getFnAttribute("amdgpu-expert-scheduling-mode")
-                              .getValueAsBool());
+    IsExpertMode = AMDGPU::isExpertSchedulingMode(MF);
     MaxCounter = IsExpertMode ? AMDGPU::NUM_EXPERT_INST_CNTS
                               : AMDGPU::NUM_EXTENDED_INST_CNTS;
     // Initialize WCG per MF. It contains state that depends on MF attributes.

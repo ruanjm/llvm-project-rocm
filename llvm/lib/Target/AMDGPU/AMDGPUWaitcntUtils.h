@@ -17,6 +17,8 @@
 
 namespace llvm {
 
+class MachineFunction;
+
 namespace AMDGPU {
 
 enum InstCounterType {
@@ -40,6 +42,11 @@ enum InstCounterType {
 };
 
 StringLiteral getInstCounterName(InstCounterType T);
+
+/// \returns true if \p MF runs in expert scheduling mode 2, where
+/// SIInsertWaitcnts, not the hardware, guards the VGPRs a VALU reads or writes
+/// against non-VALU instructions with s_wait_alu.
+bool isExpertSchedulingMode(const MachineFunction &MF);
 
 // Return an iterator over all counters between LOAD_CNT (the first counter)
 // and \c MaxCounter (exclusive, default value yields an enumeration over

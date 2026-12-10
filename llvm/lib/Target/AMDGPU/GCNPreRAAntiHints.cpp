@@ -12,6 +12,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "GCNPreRAAntiHints.h"
+#include "AMDGPUWaitcntUtils.h"
 #include "GCNSubtarget.h"
 #include "SIInstrInfo.h"
 #include "SIRegisterInfo.h"
@@ -86,6 +87,18 @@ static cl::opt<unsigned>
     VAVDSTLookbackWindow("amdgpu-va-vdst-lookback-window", cl::Hidden,
                          cl::desc("Lookback window for VA_VDST anti-hints."),
                          cl::init(32));
+
+static cl::opt<bool> EnableAntiHintsForVAVdstInlineAsm(
+    "amdgpu-anti-hints-for-va-vdst-inline-asm", cl::Hidden,
+    cl::desc("Enable VA_VDST anti-hints between a VALU source and a later "
+             "inline asm VGPR write."),
+    cl::init(true));
+
+static cl::opt<unsigned> VAVDSTInlineAsmLookbackWindow(
+    "amdgpu-va-vdst-inline-asm-lookback-window", cl::Hidden,
+    cl::desc("Lookback window, in VALU-read registers, for VA_VDST anti-hints "
+             "on inline asm VGPR writes."),
+    cl::init(4096));
 
 static cl::opt<unsigned>
     AddrAntiHintWindow("amdgpu-addr-anti-hint-window", cl::Hidden,
@@ -412,8 +425,8 @@ bool isScalarAddrWARRuleEnabled(const HazardContext &Ctx) {
 }
 
 bool isVAVdstWARRuleEnabled(const HazardContext &Ctx) {
-  return EnableAntiHintsForVAVdst && hasGFX1250Insts(Ctx) &&
-         ruleSelected(AntiHintRule::VAVdstWAR);
+  return (EnableAntiHintsForVAVdst || EnableAntiHintsForVAVdstInlineAsm) &&
+         hasGFX1250Insts(Ctx) && ruleSelected(AntiHintRule::VAVdstWAR);
 }
 
 bool isXDLMFMA(const MachineInstr &MI, const HazardContext &Ctx) {
@@ -430,6 +443,18 @@ bool isXDLSWMMAC(const MachineInstr &MI, const HazardContext &Ctx) {
 
 bool isDSorVMEMLoad(const MachineInstr &MI, const HazardContext &Ctx) {
   return MI.mayLoad() && (Ctx.TII->isDS(MI) || Ctx.TII->isVMEM(MI));
+}
+
+// Outside expert scheduling mode the hardware resolves these dependencies
+// itself and no wait is inserted, so there is nothing to steer away from.
+bool isVAVdstLoadConsumer(const MachineInstr &MI, const HazardContext &Ctx) {
+  return EnableAntiHintsForVAVdst && isDSorVMEMLoad(MI, Ctx) &&
+         AMDGPU::isExpertSchedulingMode(*MI.getMF());
+}
+
+bool isVAVdstInlineAsmConsumer(const MachineInstr &MI, const HazardContext &) {
+  return EnableAntiHintsForVAVdstInlineAsm && MI.isInlineAsm() &&
+         AMDGPU::isExpertSchedulingMode(*MI.getMF());
 }
 
 unsigned resolveWindow(const ConsumerTarget &CT, const MachineInstr &MI,
@@ -604,12 +629,37 @@ SmallVector<HazardAntiHintRule, 0> buildAntiHintsRules() {
                 HazardRegFile::SGPR);
 
   // VA_VDST WAR.
+  //
+  // In expert scheduling mode the hardware interlocks a VALU against the VALU
+  // registers it depends on, but nothing else: a load, or inline asm, writing
+  // a VGPR that a VALU has just read must wait for that VALU to retire, and
+  // where the VA_VDST bracket mixes VALU pipelines that can take
+  // s_wait_alu depctr_va_vdst(0) -- a drain of every VALU pipe, the WMMA pipe
+  // included. The read register is free again as soon as the VALU issues, so
+  // the allocator readily hands it straight to the write.
+  //
+  // Inline asm is a consumer because SIInsertWaitcnts cannot see inside it and
+  // must treat every VGPR it writes as a non-VALU write, even a plain v_mov.
+  // It is on by default and the load consumer is not: inline asm writing a
+  // VGPR is rare, so its anti-hints cost next to nothing, whereas steering
+  // every load destination off the last 32 VALU sources pushed a WMMA-bound
+  // FMHA kernel from 493 to 512 VGPRs and added 170 s_set_vgpr_msb, which cost
+  // more than the waits it removed.
   S.addRule()
       .enabledIf(isVAVdstWARRuleEnabled)
       .lifetime(Lifetime::RegisterCount)
       .producer({HC::RawVALU}, HO::AnyUse)
       .consumer({HC::Load}, HO::Def, {0, &VAVDSTLookbackWindow}, HC::None,
-                AntiHintDirection::Symmetric, isDSorVMEMLoad);
+                AntiHintDirection::Symmetric, isVAVdstLoadConsumer)
+      // Any class: getInstHazardClass reads defs(), which an INLINEASM leaves
+      // empty (its operand 0 is the asm string), so it is never classed as
+      // writing a VGPR; HO::Def uses all_defs() and finds them. The post-RA
+      // scheduler is free to move any VALU in the block up to the asm, so how
+      // far back a read sits now says nothing about where it lands: the
+      // window is the whole block.
+      .consumer({HC::None}, HO::Def, {0, &VAVDSTInlineAsmLookbackWindow},
+                HC::None, AntiHintDirection::Symmetric,
+                isVAVdstInlineAsmConsumer);
 
   return S.buildRules();
 }
