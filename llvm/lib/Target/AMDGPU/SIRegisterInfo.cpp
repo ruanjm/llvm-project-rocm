@@ -4519,6 +4519,18 @@ bool SIRegisterInfo::shouldApplyAntiHints(
   if (CurrentOccupancy == 1)
     return true;
 
+  // Nor if the VGPR budget of the current occupancy is already everything the
+  // function may use. Occupancy is then held where it is by something other
+  // than VGPRs -- LDS, the workgroup size, or amdgpu-waves-per-eu -- and no
+  // assignment the anti-hints could steer to can lower it further:
+  // isRegWithinOccupancyBudget keeps every candidate inside that budget. A
+  // kernel using the whole of LDS with 256-thread workgroups on a 4-SIMD CU
+  // runs 2 waves per SIMD whether it uses 1 VGPR or 512, and the cutoffs below
+  // would otherwise switch every vector anti-hint off once its first wide
+  // tuple lands high in the file.
+  if (MaxVGPRsForCurrentOccupancy >= ST.getMaxNumVGPRs(MF))
+    return true;
+
   // Do not apply anti-hints if we are reaching close to the VGPR budget. For
   // recorded max occupancy, the 80% cutoff is a conservative: anti-hints are
   // disabled early enough that later registers still have headroom to stay at
