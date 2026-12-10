@@ -229,9 +229,9 @@ define amdgpu_ps float @s_load_b32_idxprom_range(ptr addrspace(4) align 4 inreg 
 ; GCN-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
 ; GCN-NEXT:    s_load_b32 s2, s[0:1], 0x0 nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    s_load_b32 s0, s[0:1], s2 offset:0x0 scale_offset nv
+; GCN-NEXT:    s_load_b32 s2, s[0:1], s2 offset:0x0 scale_offset nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    v_mov_b32_e32 v0, s0
+; GCN-NEXT:    v_mov_b32_e32 v0, s2
 ; GCN-NEXT:    ; return to shader part epilog
 entry:
   %idx = load i32, ptr addrspace(4) %p, align 4, !range !0
@@ -250,9 +250,9 @@ define amdgpu_ps float @s_load_b32_idxprom_range_ioffset(ptr addrspace(4) align 
 ; GCN-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
 ; GCN-NEXT:    s_load_b32 s2, s[0:1], 0x0 nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    s_load_b32 s0, s[0:1], s2 offset:0x40 scale_offset nv
+; GCN-NEXT:    s_load_b32 s2, s[0:1], s2 offset:0x40 scale_offset nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    v_mov_b32_e32 v0, s0
+; GCN-NEXT:    v_mov_b32_e32 v0, s2
 ; GCN-NEXT:    ; return to shader part epilog
 entry:
   %idx = load i32, ptr addrspace(4) %p, align 4, !range !0
@@ -274,9 +274,9 @@ define amdgpu_ps float @s_load_b8_idxprom_range_ioffset(ptr addrspace(4) align 4
 ; GCN-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
 ; GCN-NEXT:    s_load_b32 s2, s[0:1], 0x0 nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    s_load_u8 s0, s[0:1], s2 offset:0x10 nv
+; GCN-NEXT:    s_load_u8 s2, s[0:1], s2 offset:0x10 nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    v_mov_b32_e32 v0, s0
+; GCN-NEXT:    v_mov_b32_e32 v0, s2
 ; GCN-NEXT:    ; return to shader part epilog
 entry:
   %idx = load i32, ptr addrspace(4) %p, align 4, !range !0
@@ -298,9 +298,9 @@ define amdgpu_ps float @s_load_b16_idxprom_range(ptr addrspace(4) align 4 inreg 
 ; GCN-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
 ; GCN-NEXT:    s_load_b32 s2, s[0:1], 0x0 nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    s_load_u16 s0, s[0:1], s2 offset:0x0 scale_offset nv
+; GCN-NEXT:    s_load_u16 s2, s[0:1], s2 offset:0x0 scale_offset nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    v_mov_b32_e32 v0, s0
+; GCN-NEXT:    v_mov_b32_e32 v0, s2
 ; GCN-NEXT:    ; return to shader part epilog
 entry:
   %idx = load i32, ptr addrspace(4) %p, align 4, !range !0
@@ -321,9 +321,9 @@ define amdgpu_ps float @s_load_b16_idxprom_range_ioffset(ptr addrspace(4) align 
 ; GCN-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
 ; GCN-NEXT:    s_load_b32 s2, s[0:1], 0x0 nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    s_load_u16 s0, s[0:1], s2 offset:0x20 scale_offset nv
+; GCN-NEXT:    s_load_u16 s2, s[0:1], s2 offset:0x20 scale_offset nv
 ; GCN-NEXT:    s_wait_kmcnt 0x0
-; GCN-NEXT:    v_mov_b32_e32 v0, s0
+; GCN-NEXT:    v_mov_b32_e32 v0, s2
 ; GCN-NEXT:    ; return to shader part epilog
 entry:
   %idx = load i32, ptr addrspace(4) %p, align 4, !range !0

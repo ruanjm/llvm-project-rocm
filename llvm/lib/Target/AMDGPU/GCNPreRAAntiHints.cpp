@@ -77,15 +77,6 @@ static cl::opt<bool>
                                     "avoid wait xcnt."),
                            cl::init(true));
 
-// Off by default: see the rule below. It does what it says -- the s_wait_xcnt
-// goes away -- but what the allocation it forces instead is worth varies in
-// sign from kernel to kernel, and nothing available here predicts which.
-static cl::opt<bool> EnableAntiHintsForScalarAddr(
-    "amdgpu-anti-hints-for-scalar-addr", cl::Hidden,
-    cl::desc("Enable Anti-Hints for the scalar registers a memory instruction "
-             "reads and a later scalar write, to avoid wait xcnt."),
-    cl::init(false));
-
 static cl::opt<bool>
     EnableAntiHintsForVAVdst("amdgpu-anti-hints-for-va-vdst", cl::Hidden,
                              cl::desc("Enable Anti-Hints for VA-VDST."),
@@ -101,13 +92,6 @@ static cl::opt<unsigned>
                        cl::desc("Number of later memory instructions an "
                                 "address anti-hint stays open."),
                        cl::init(16));
-
-static cl::opt<unsigned> ScalarAddrAntiHintWindow(
-    "amdgpu-scalar-addr-anti-hint-window", cl::Hidden,
-    cl::desc("Number of later memory instructions a scalar address anti-hint "
-             "stays open. The scalar file is small, so keeping one open costs "
-             "more pressure than the vector equivalent."),
-    cl::init(16));
 
 namespace {
 
@@ -424,8 +408,7 @@ bool isAddrWARRuleEnabled(const HazardContext &Ctx) {
 }
 
 bool isScalarAddrWARRuleEnabled(const HazardContext &Ctx) {
-  return EnableAntiHintsForScalarAddr && hasGFX1250Insts(Ctx) &&
-         ruleSelected(AntiHintRule::ScalarAddrWAR);
+  return hasGFX1250Insts(Ctx) && ruleSelected(AntiHintRule::ScalarAddrWAR);
 }
 
 bool isVAVdstWARRuleEnabled(const HazardContext &Ctx) {
@@ -607,26 +590,16 @@ SmallVector<HazardAntiHintRule, 0> buildAntiHintsRules() {
   // This is the scalar half of the address WAR rule above, which only covers
   // the VGPR file.
   //
-  // Off by default, because what it costs is not predictable from anything
-  // visible here. On the FMHA kernel above it removes every one of the eight
-  // waits and five of the sixty-three scalar spills -- and puts eight
-  // v_readlane reloads at the top of a hot KV body that had none, for +3.05%
-  // (3/3 paired). Measured over six shapes on gfx1250: +3.05% and +1.37% on two
-  // paged long-context ones, -1.58% on short-q-into-long-cache, and inside the
-  // spread on the other three.
-  //
-  // Scalar pressure is not the discriminator, which is the first thing it looks
-  // like: those three paged shapes all sit at the same saturated 105 of 106
-  // scalar registers, and the shape it helps spills more ranges with the rule
-  // on, not fewer. A cutoff on pressure makes one decision for all three and is
-  // wrong for one of them -- and measured, at any setting that engages at all
-  // it emits exactly the code this default already emits. Turning it on by
-  // default needs something that can tell where the code it moves sits in the
-  // dynamic profile, which allocation time cannot see.
+  // Always on. Measured on gfx1250 against the m32x8 FMHA kernel over ten
+  // shapes it removes every hot-loop s_wait_xcnt on the paged ones and is
+  // otherwise neutral -- within +-0.8% everywhere, with paged case 190 the
+  // largest move at +0.6% (10 pairs), where it also places eight v_readlane in
+  // a loop body that is issue-bound. Scalar register pressure does not predict
+  // the sign of what it costs, so there is no guard on it.
   S.addRule()
       .enabledIf(isScalarAddrWARRuleEnabled)
       .producer({HC::VMEM | HC::SMEM}, HO::AnyUse, nullptr, HazardRegFile::SGPR)
-      .consumer({HC::WritesSGPR}, HO::Def, {0, &ScalarAddrAntiHintWindow},
+      .consumer({HC::WritesSGPR}, HO::Def, {0, &AddrAntiHintWindow},
                 HC::VMEM | HC::SMEM, AntiHintDirection::Symmetric, nullptr,
                 HazardRegFile::SGPR);
 
