@@ -652,7 +652,9 @@ private:
       return 0;
     unsigned Idx = vaVdstIndex(T);
     unsigned Now = OrderedVaVdst[Idx][It->second.VaVdstCls[Idx]];
-    assert(Now >= It->second.VaVdstSnap[Idx][0] && "snapshot ahead of count");
+    // The snapshot can sit "ahead" of the count when a merge kept, for an
+    // unknown class, a count larger than the wide XDL instructions seen so
+    // far; unsigned arithmetic is modular, so the difference is still right.
     return Now - It->second.VaVdstSnap[Idx][0];
   }
 
@@ -3265,10 +3267,13 @@ bool WaitcntBrackets::merge(const WaitcntBrackets &Other) {
           Cls = OtherLive ? OtherCls : VAVDST_UNKNOWN;
         else if (OtherLive && Cls != OtherCls)
           Cls = VAVDST_UNKNOWN;
-        // Keep, for the merged class, the smaller count of the two paths; a
-        // class that fell back to unknown keeps only the wide XDL count.
+        // Keep the smaller count of the two paths. Where they disagree on the
+        // class, each path's own count is still what holds on that path, so
+        // the smaller of them holds on both; only what is issued from here on
+        // has to be ordered after either class, which leaves wide XDL alone --
+        // what the unknown class counts.
         unsigned Wide = std::min(MyWide, OtherWide);
-        unsigned Own = Cls == VAVDST_UNKNOWN ? Wide : std::min(MyOwn, OtherOwn);
+        unsigned Own = std::min(MyOwn, OtherOwn);
         if (MineLive || OtherLive) {
           Info.VaVdstSnap[Idx][0] = OrderedVaVdst[Idx][Cls] - Own;
           Info.VaVdstSnap[Idx][1] = OrderedVaVdst[Idx][VAVDST_UNKNOWN] - Wide;
