@@ -177,8 +177,9 @@ body: |
     $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
 ...
 
-# A TRANS instruction in the span breaks the total order, so the mixed bracket
-# still drains.
+# A TRANS instruction in the span breaks the total order, so the whole distance
+# is not safe. The wide XDL instruction still decrements after the V_ADD, so
+# one outstanding is.
 ---
 name: va_vdst_trans_breaks_chain
 body: |
@@ -190,10 +191,126 @@ body: |
     ; CHECK-NEXT: $vgpr200 = V_ADD_F32_e32 $vgpr75, $vgpr76, implicit $mode, implicit $exec
     ; CHECK-NEXT: early-clobber $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
     ; CHECK-NEXT: $vgpr201 = V_EXP_F32_e32 $vgpr40, implicit $mode, implicit $exec
-    ; CHECK-NEXT: S_WAITCNT_DEPCTR .VaVdst_0
+    ; CHECK-NEXT: S_WAITCNT_DEPCTR .VaVdst_1
     ; CHECK-NEXT: $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
     $vgpr200 = V_ADD_F32_e32 $vgpr75, $vgpr76, implicit $mode, implicit $exec
     $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
     $vgpr201 = V_EXP_F32_e32 $vgpr40, implicit $mode, implicit $exec
+    $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
+...
+
+# The span back to the TRANS dependency ends in a core instruction, so no
+# trailing run is ordered after it, but the two wide XDL instructions inside the
+# span still decrement after it: two outstanding is safe.
+---
+name: va_vdst_trans_dep_wide_xdl_inside_span
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: va_vdst_trans_dep_wide_xdl_inside_span
+    ; CHECK: S_SETREG_IMM32_B32 2, 2074, implicit-def $mode, implicit $mode
+    ; CHECK-NEXT: S_WAIT_LOADCNT_DSCNT .Loadcnt_0_Dscnt_0
+    ; CHECK-NEXT: S_WAIT_KMCNT 0
+    ; CHECK-NEXT: $vgpr201 = V_EXP_F32_e32 $vgpr72, implicit $mode, implicit $exec
+    ; CHECK-NEXT: early-clobber $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+    ; CHECK-NEXT: $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+    ; CHECK-NEXT: early-clobber $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117, 0, 0, 0, 0, implicit $exec
+    ; CHECK-NEXT: $vgpr202 = V_ADD_F32_e32 $vgpr42, $vgpr43, implicit $mode, implicit $exec
+    ; CHECK-NEXT: S_WAITCNT_DEPCTR .VaVdst_2
+    ; CHECK-NEXT: $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
+    $vgpr201 = V_EXP_F32_e32 $vgpr72, implicit $mode, implicit $exec
+    $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+    $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+    $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117, 0, 0, 0, 0, implicit $exec
+    $vgpr202 = V_ADD_F32_e32 $vgpr42, $vgpr43, implicit $mode, implicit $exec
+    $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
+...
+
+# Where the paths into a block disagree, only the smaller count of instructions
+# ordered after the dependency holds on both: one here, not three.
+---
+name: va_vdst_ordered_count_merges_to_min
+body: |
+  ; CHECK-LABEL: name: va_vdst_ordered_count_merges_to_min
+  ; CHECK: bb.0:
+  ; CHECK-NEXT:   successors: %bb.1(0x40000000), %bb.2(0x40000000)
+  ; CHECK-NEXT: {{  $}}
+  ; CHECK-NEXT:   S_SETREG_IMM32_B32 2, 2074, implicit-def $mode, implicit $mode
+  ; CHECK-NEXT:   S_WAIT_LOADCNT_DSCNT .Loadcnt_0_Dscnt_0
+  ; CHECK-NEXT:   S_WAIT_KMCNT 0
+  ; CHECK-NEXT:   $vgpr201 = V_EXP_F32_e32 $vgpr72, implicit $mode, implicit $exec
+  ; CHECK-NEXT:   S_CMP_EQ_U32 $sgpr0, 0, implicit-def $scc
+  ; CHECK-NEXT:   S_CBRANCH_SCC1 %bb.2, implicit $scc
+  ; CHECK-NEXT: {{  $}}
+  ; CHECK-NEXT: bb.1:
+  ; CHECK-NEXT:   successors: %bb.3(0x80000000)
+  ; CHECK-NEXT: {{  $}}
+  ; CHECK-NEXT:   early-clobber $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+  ; CHECK-NEXT:   early-clobber $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117, 0, 0, 0, 0, implicit $exec
+  ; CHECK-NEXT:   early-clobber $vgpr120_vgpr121_vgpr122_vgpr123_vgpr124_vgpr125_vgpr126_vgpr127 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr120_vgpr121_vgpr122_vgpr123_vgpr124_vgpr125_vgpr126_vgpr127, 0, 0, 0, 0, implicit $exec
+  ; CHECK-NEXT:   $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+  ; CHECK-NEXT:   S_BRANCH %bb.3
+  ; CHECK-NEXT: {{  $}}
+  ; CHECK-NEXT: bb.2:
+  ; CHECK-NEXT:   successors: %bb.3(0x80000000)
+  ; CHECK-NEXT: {{  $}}
+  ; CHECK-NEXT:   early-clobber $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+  ; CHECK-NEXT:   $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+  ; CHECK-NEXT:   $vgpr202 = V_ADD_F32_e32 $vgpr42, $vgpr43, implicit $mode, implicit $exec
+  ; CHECK-NEXT: {{  $}}
+  ; CHECK-NEXT: bb.3:
+  ; CHECK-NEXT:   S_WAITCNT_DEPCTR .VaVdst_1
+  ; CHECK-NEXT:   $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
+  ; CHECK-NEXT:   S_ENDPGM 0
+  bb.0:
+    successors: %bb.1, %bb.2
+    $vgpr201 = V_EXP_F32_e32 $vgpr72, implicit $mode, implicit $exec
+    S_CMP_EQ_U32 $sgpr0, 0, implicit-def $scc
+    S_CBRANCH_SCC1 %bb.2, implicit $scc
+
+  bb.1:
+    successors: %bb.3
+    $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+    $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117, 0, 0, 0, 0, implicit $exec
+    $vgpr120_vgpr121_vgpr122_vgpr123_vgpr124_vgpr125_vgpr126_vgpr127 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr120_vgpr121_vgpr122_vgpr123_vgpr124_vgpr125_vgpr126_vgpr127, 0, 0, 0, 0, implicit $exec
+    $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+    S_BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+    $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+    $vgpr202 = V_ADD_F32_e32 $vgpr42, $vgpr43, implicit $mode, implicit $exec
+
+  bb.3:
+    $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
+    S_ENDPGM 0
+...
+
+# A relaxed wait on an out-of-order counter does not move the lower bound, but
+# it does retire every dependency whose own wait it covers. The second TRANS
+# read needs two outstanding, and the first three (the second TRANS is on the
+# same pipe), so the wait for the first load also serves the second.
+---
+name: va_vdst_relaxed_wait_retires_what_it_covers
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: va_vdst_relaxed_wait_retires_what_it_covers
+    ; CHECK: S_SETREG_IMM32_B32 2, 2074, implicit-def $mode, implicit $mode
+    ; CHECK-NEXT: S_WAIT_LOADCNT_DSCNT .Loadcnt_0_Dscnt_0
+    ; CHECK-NEXT: S_WAIT_KMCNT 0
+    ; CHECK-NEXT: $vgpr201 = V_EXP_F32_e32 $vgpr72, implicit $mode, implicit $exec
+    ; CHECK-NEXT: $vgpr203 = V_EXP_F32_e32 $vgpr76, implicit $mode, implicit $exec
+    ; CHECK-NEXT: early-clobber $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+    ; CHECK-NEXT: early-clobber $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117, 0, 0, 0, 0, implicit $exec
+    ; CHECK-NEXT: $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+    ; CHECK-NEXT: S_WAITCNT_DEPCTR .VaVdst_2
+    ; CHECK-NEXT: $vgpr76_vgpr77_vgpr78_vgpr79 = DS_LOAD_TR16_B128 $vgpr10, 176, 0, implicit $exec
+    ; CHECK-NEXT: $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
+    $vgpr201 = V_EXP_F32_e32 $vgpr72, implicit $mode, implicit $exec
+    $vgpr203 = V_EXP_F32_e32 $vgpr76, implicit $mode, implicit $exec
+    $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr100_vgpr101_vgpr102_vgpr103_vgpr104_vgpr105_vgpr106_vgpr107, 0, 0, 0, 0, implicit $exec
+    $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117 = V_WMMA_F32_16X16X32_BF16_w32_twoaddr $vgpr30_vgpr31_vgpr32_vgpr33_vgpr34_vgpr35_vgpr36_vgpr37, $vgpr20_vgpr21_vgpr22_vgpr23_vgpr24_vgpr25_vgpr26_vgpr27, 8, $vgpr110_vgpr111_vgpr112_vgpr113_vgpr114_vgpr115_vgpr116_vgpr117, 0, 0, 0, 0, implicit $exec
+    $vgpr200 = V_ADD_F32_e32 $vgpr40, $vgpr41, implicit $mode, implicit $exec
+    $vgpr76_vgpr77_vgpr78_vgpr79 = DS_LOAD_TR16_B128 $vgpr10, 176, 0, implicit $exec
     $vgpr72_vgpr73_vgpr74_vgpr75 = DS_LOAD_TR16_B128 $vgpr10, 160, 0, implicit $exec
 ...

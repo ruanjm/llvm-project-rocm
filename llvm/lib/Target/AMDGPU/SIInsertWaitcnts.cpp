@@ -623,6 +623,28 @@ private:
                             : VAVDST_UNKNOWN;
   }
 
+  // The number of instructions issued after the one that set \p TID's
+  // VA_VDST score that decrement the counter after it does. Were that
+  // instruction still outstanding, every one of these would be too, so
+  // waiting for this many outstanding is sufficient wherever they sit in the
+  // bracket.
+  unsigned getVaVdstOrderedAfter(VMEMID TID, AMDGPU::InstCounterType T) const {
+    if (!VaVdstTotalOrderFlag)
+      return 0;
+    auto It = VMem.find(TID);
+    if (It == VMem.end())
+      return 0;
+    // The class and snapshot are only kept up to date while the score is
+    // inside the bracket; once it has retired they may describe nothing.
+    unsigned Score = It->second.Scores[T];
+    if (Score <= getScoreLB(T) || Score > getScoreUB(T))
+      return 0;
+    unsigned Idx = vaVdstIndex(T);
+    unsigned Now = OrderedVaVdst[Idx][It->second.VaVdstCls[Idx]];
+    assert(Now >= It->second.VaVdstSnap[Idx][0] && "snapshot ahead of count");
+    return Now - It->second.VaVdstSnap[Idx][0];
+  }
+
 public:
   // Do some internal consistency checks.
   void verify() {
@@ -705,6 +727,7 @@ public:
 
   void applyWaitcnt(const AMDGPU::Waitcnt &Wait);
   void applyWaitcnt(AMDGPU::InstCounterType T, unsigned Count);
+  void retireVaVdstCoveredBy(AMDGPU::InstCounterType T, unsigned Count);
   void applyWaitcnt(const AMDGPU::Waitcnt &Wait, AMDGPU::InstCounterType T);
   void updateByEvent(HWEvents E, MachineInstr &MI);
   void recordAsyncMark(MachineInstr &MI);
@@ -825,7 +848,8 @@ private:
 
   void determineWaitForScore(AMDGPU::InstCounterType T, unsigned Score,
                              AMDGPU::Waitcnt &Wait,
-                             unsigned Cls = VAVDST_UNKNOWN) const;
+                             unsigned Cls = VAVDST_UNKNOWN,
+                             unsigned OrderedAfter = 0) const;
 
   static bool mergeScore(const MergeInfo &M, unsigned &Score,
                          unsigned OtherScore);
@@ -896,6 +920,15 @@ private:
   // instruction of that class issued before it. The VAVDST_UNKNOWN entry only
   // excludes the wide XDL instructions. See isVaVdstTotallyOrderedAfter().
   unsigned LastUnorderedVaVdst[2][NUM_VAVDST_CLASSES] = {};
+  // Expert scheduling mode only. For each of the two counters that share the
+  // hardware VA_VDST counter, and for each VALU pipeline class, the number of
+  // instructions so far that decrement VA_VDST after every earlier instruction
+  // of that class: instructions of the class itself, and XDL instructions with
+  // eight or more destination VGPRs. The VAVDST_UNKNOWN entry counts only the
+  // latter. Compared with a snapshot taken when a register was scored, it
+  // gives the number of such instructions issued after that register's
+  // instruction. See getVaVdstOrderedAfter().
+  unsigned OrderedVaVdst[2][NUM_VAVDST_CLASSES] = {};
 
   // The score tracking logic is fragmented as follows:
   // - VMem: VGPR RegUnits and LDS DMA IDs, see the VMEMID encoding.
@@ -917,6 +950,10 @@ private:
     // set Scores[VA_VDST_RD] / Scores[VA_VDST_WR]. Only meaningful while that
     // score is inside the bracket.
     uint8_t VaVdstCls[2] = {VAVDST_UNKNOWN, VAVDST_UNKNOWN};
+    // OrderedVaVdst[][VaVdstCls] and OrderedVaVdst[][VAVDST_UNKNOWN] as they
+    // stood just after the instruction that set Scores[VA_VDST_RD /
+    // VA_VDST_WR]. Only meaningful while that score is inside the bracket.
+    unsigned VaVdstSnap[2][2] = {};
     // For VGPRs, we need to track an additional fine-grained set of pending
     // events.
     HWEvents VGPRPendingEvents;
@@ -1091,6 +1128,12 @@ void WaitcntBrackets::updateByEvent(HWEvents E, MachineInstr &Inst) {
     for (unsigned C = 0; C != NUM_VAVDST_CLASSES; ++C)
       if (!Wide && C != Cls)
         LastUnorderedVaVdst[vaVdstIndex(T)][C] = CurrScore;
+    // Under-counting is always safe, so a VOP3PX2 instruction, which
+    // increments VA_VDST twice, is not counted at all.
+    if (Increment == 1)
+      for (unsigned C = 0; C != NUM_VAVDST_CLASSES; ++C)
+        if (Wide || C == Cls)
+          ++OrderedVaVdst[vaVdstIndex(T)][C];
   }
 
   if (T == AMDGPU::EXP_CNT) {
@@ -1209,8 +1252,12 @@ void WaitcntBrackets::updateByEvent(HWEvents E, MachineInstr &Inst) {
       for (MCRegUnit RU : regunits(Op.getReg())) {
         VMEMInfo &Info = VMem[toVMEMID(RU)];
         Info.Scores[T] = CurrScore;
-        if (T != AMDGPU::VM_VSRC)
-          Info.VaVdstCls[vaVdstIndex(T)] = Cls;
+        if (T != AMDGPU::VM_VSRC) {
+          unsigned Idx = vaVdstIndex(T);
+          Info.VaVdstCls[Idx] = Cls;
+          Info.VaVdstSnap[Idx][0] = OrderedVaVdst[Idx][Cls];
+          Info.VaVdstSnap[Idx][1] = OrderedVaVdst[Idx][VAVDST_UNKNOWN];
+        }
       }
     }
   } else /* LGKM_CNT || EXP_CNT || VS_CNT || NUM_INST_CNTS */ {
@@ -1560,8 +1607,8 @@ void WaitcntBrackets::purgeEmptyTrackingData() {
 
 void WaitcntBrackets::determineWaitForScore(AMDGPU::InstCounterType T,
                                             unsigned ScoreToWait,
-                                            AMDGPU::Waitcnt &Wait,
-                                            unsigned Cls) const {
+                                            AMDGPU::Waitcnt &Wait, unsigned Cls,
+                                            unsigned OrderedAfter) const {
   const unsigned LB = getScoreLB(T);
   const unsigned UB = getScoreUB(T);
 
@@ -1576,12 +1623,15 @@ void WaitcntBrackets::determineWaitForScore(AMDGPU::InstCounterType T,
     } else if (counterOutOfOrder(T)) {
       // Counter can get decremented out-of-order when there are multiple
       // types of event in the bracket, so the distance alone says nothing.
-      // Only the ordered suffix of the bracket is guaranteed to still be
-      // outstanding while the dependency is; for VA_VDST that can be more
-      // than nothing, and is the whole distance where the span back to the
-      // dependency is itself ordered.
-      Wait.add(T, std::min({UB - ScoreToWait, getVaVdstOrderedSuffix(T, Cls),
-                            getLimit(T) - 1}));
+      // For VA_VDST, the instructions issued after the dependency that
+      // decrement after it are guaranteed to still be outstanding while it
+      // is: the ordered suffix of the bracket, or, counted anywhere in the
+      // span, \p OrderedAfter. Either is the whole distance where the span
+      // back to the dependency is itself ordered.
+      Wait.add(T,
+               std::min({UB - ScoreToWait,
+                         std::max(getVaVdstOrderedSuffix(T, Cls), OrderedAfter),
+                         getLimit(T) - 1}));
     } else {
       // If a counter has been maxed out avoid overflow by waiting for
       // MAX(CounterType) - 1 instead.
@@ -1692,7 +1742,8 @@ void WaitcntBrackets::determineWaitForPhysReg(AMDGPU::InstCounterType T,
     for (MCRegUnit RU : regunits(Reg))
       determineWaitForScore(
           T, IsVGPR ? getVMemScore(toVMEMID(RU), T) : getSGPRScore(RU, T), Wait,
-          IsVaVdst ? getVaVdstCls(toVMEMID(RU), T) : VAVDST_UNKNOWN);
+          IsVaVdst ? getVaVdstCls(toVMEMID(RU), T) : VAVDST_UNKNOWN,
+          IsVaVdst ? getVaVdstOrderedAfter(toVMEMID(RU), T) : 0);
   }
 }
 
@@ -1743,8 +1794,11 @@ void WaitcntBrackets::applyWaitcnt(AMDGPU::InstCounterType T, unsigned Count) {
     // counter that says nothing about which ones, unless the span the wait
     // covers is totally ordered, in which case everything at or below
     // UB - Count has retired.
-    if (counterOutOfOrder(T) && !isVaVdstTotallyOrderedAfter(T, UB - Count))
+    if (counterOutOfOrder(T) && !isVaVdstTotallyOrderedAfter(T, UB - Count)) {
+      if (T == AMDGPU::VA_VDST_RD || T == AMDGPU::VA_VDST_WR)
+        retireVaVdstCoveredBy(T, Count);
       return;
+    }
     setScoreLB(T, std::max(getScoreLB(T), UB - Count));
   } else {
     setScoreLB(T, UB);
@@ -1765,6 +1819,35 @@ void WaitcntBrackets::applyWaitcnt(AMDGPU::InstCounterType T, unsigned Count) {
     else if (Count == 0)
       PendingEvents -= HWEvents::VMEM_GROUP;
   }
+}
+
+// A wait that leaves \p Count outstanding on an out-of-order VA_VDST counter
+// does not move the lower bound, because it says nothing about which
+// instructions are still outstanding. It does retire every register whose own
+// required wait is at least \p Count: that wait is a count the counter cannot
+// drop to while the register's instruction is outstanding, and the counter is
+// now at most \p Count. Clear those, so later instructions do not wait for
+// them again.
+void WaitcntBrackets::retireVaVdstCoveredBy(AMDGPU::InstCounterType T,
+                                            unsigned Count) {
+  const unsigned LB = getScoreLB(T);
+  const unsigned UB = getScoreUB(T);
+  const unsigned Idx = vaVdstIndex(T);
+  bool Cleared = false;
+  for (auto &[ID, Info] : VMem) {
+    unsigned Score = Info.Scores[T];
+    if (Score <= LB || Score > UB)
+      continue;
+    AMDGPU::Waitcnt Need;
+    determineWaitForScore(T, Score, Need, Info.VaVdstCls[Idx],
+                          getVaVdstOrderedAfter(ID, T));
+    if (Need.get(T) >= Count) {
+      Info.Scores[T] = 0;
+      Cleared = true;
+    }
+  }
+  if (Cleared)
+    purgeEmptyTrackingData();
 }
 
 void WaitcntBrackets::applyWaitcnt(const AMDGPU::Waitcnt &Wait,
@@ -3114,11 +3197,16 @@ bool WaitcntBrackets::merge(const WaitcntBrackets &Other) {
       StrictDom |= mergeScore(M, LastGDS, Other.LastGDS);
     }
 
+    unsigned MyOrdered[NUM_VAVDST_CLASSES] = {};
     if (T == AMDGPU::VA_VDST_RD || T == AMDGPU::VA_VDST_WR) {
       unsigned Idx = vaVdstIndex(T);
-      for (unsigned C = 0; C != NUM_VAVDST_CLASSES; ++C)
+      for (unsigned C = 0; C != NUM_VAVDST_CLASSES; ++C) {
         StrictDom |= mergeScore(M, LastUnorderedVaVdst[Idx][C],
                                 Other.LastUnorderedVaVdst[Idx][C]);
+        MyOrdered[C] = OrderedVaVdst[Idx][C];
+        OrderedVaVdst[Idx][C] =
+            std::max(OrderedVaVdst[Idx][C], Other.OrderedVaVdst[Idx][C]);
+      }
     }
 
     if (T == AMDGPU::KM_CNT) {
@@ -3135,17 +3223,45 @@ bool WaitcntBrackets::merge(const WaitcntBrackets &Other) {
     for (auto &[RegID, Info] : VMem) {
       const unsigned OtherScore = Other.getVMemScore(RegID, T);
       const bool MineLive = Info.Scores[T] > M.OldLB;
-      const bool OtherLive = OtherScore > M.OtherLB;
+      bool OtherLive = OtherScore > M.OtherLB;
       StrictDom |= mergeScore(M, Info.Scores[T], OtherScore);
       // The merged score only stands in for the dependency of both paths if
       // they agree on its pipeline class; otherwise fall back to the class
       // that is in order with respect to nothing.
       if (T == AMDGPU::VA_VDST_RD || T == AMDGPU::VA_VDST_WR) {
-        uint8_t &Cls = Info.VaVdstCls[vaVdstIndex(T)];
+        const unsigned Idx = vaVdstIndex(T);
+        uint8_t &Cls = Info.VaVdstCls[Idx];
+        // Ordered-after counts on each path: for the register's own class,
+        // and for wide XDL alone. A path where the score is not live imposes
+        // nothing.
+        unsigned MyOwn = ~0u, MyWide = ~0u, OtherOwn = ~0u, OtherWide = ~0u;
+        if (MineLive) {
+          MyOwn = MyOrdered[Cls] - Info.VaVdstSnap[Idx][0];
+          MyWide = MyOrdered[VAVDST_UNKNOWN] - Info.VaVdstSnap[Idx][1];
+        }
+        auto OIt = Other.VMem.find(RegID);
+        uint8_t OtherCls = VAVDST_UNKNOWN;
+        if (OtherLive && OIt != Other.VMem.end()) {
+          const VMEMInfo &O = OIt->second;
+          OtherCls = O.VaVdstCls[Idx];
+          OtherOwn = Other.OrderedVaVdst[Idx][OtherCls] - O.VaVdstSnap[Idx][0];
+          OtherWide =
+              Other.OrderedVaVdst[Idx][VAVDST_UNKNOWN] - O.VaVdstSnap[Idx][1];
+        } else {
+          OtherLive = false;
+        }
         if (!MineLive)
-          Cls = OtherLive ? Other.getVaVdstCls(RegID, T) : VAVDST_UNKNOWN;
-        else if (OtherLive && Cls != Other.getVaVdstCls(RegID, T))
+          Cls = OtherLive ? OtherCls : VAVDST_UNKNOWN;
+        else if (OtherLive && Cls != OtherCls)
           Cls = VAVDST_UNKNOWN;
+        // Keep, for the merged class, the smaller count of the two paths; a
+        // class that fell back to unknown keeps only the wide XDL count.
+        unsigned Wide = std::min(MyWide, OtherWide);
+        unsigned Own = Cls == VAVDST_UNKNOWN ? Wide : std::min(MyOwn, OtherOwn);
+        if (MineLive || OtherLive) {
+          Info.VaVdstSnap[Idx][0] = OrderedVaVdst[Idx][Cls] - Own;
+          Info.VaVdstSnap[Idx][1] = OrderedVaVdst[Idx][VAVDST_UNKNOWN] - Wide;
+        }
       }
     }
 
