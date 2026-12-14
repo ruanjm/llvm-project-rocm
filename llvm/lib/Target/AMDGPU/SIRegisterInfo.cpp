@@ -60,6 +60,29 @@ static cl::opt<bool> StrictVGPRBankHints(
     cl::desc("Restrict sched.bank values to the requested VGPR bank"),
     cl::Hidden, cl::init(false));
 
+static cl::opt<bool> EnableWMMAOperandBankHints(
+    "amdgpu-wmma-operand-bank-hints", cl::Hidden, cl::init(true),
+    cl::desc("Prefer VGPR read-bank phases that keep the srcB and srcC tuples "
+             "of a WMMA out of the same banks"));
+
+static cl::opt<unsigned> WMMASrcBBankPhase(
+    "amdgpu-wmma-srcb-bank-phase", cl::Hidden, cl::init(4),
+    cl::desc("VGPR read-bank phase preferred for the srcB tuple of a WMMA"));
+
+static cl::opt<bool> WMMABankHintsBeforeCopyHints(
+    "amdgpu-wmma-bank-hints-first", cl::Hidden, cl::init(true),
+    cl::desc("Order WMMA bank-phase hints ahead of copy-coalescing hints"));
+
+static cl::opt<bool> WMMASrcBFromTop(
+    "amdgpu-wmma-srcb-hints-descending", cl::Hidden, cl::init(true),
+    cl::desc("Offer the srcB bank-phase candidates highest first, so the "
+             "offset class packs down from the top of the file and the free "
+             "space left between it and the accumulators stays in one piece"));
+
+static cl::opt<unsigned> WMMAAccBankPhase(
+    "amdgpu-wmma-acc-bank-phase", cl::Hidden, cl::init(0),
+    cl::desc("VGPR read-bank phase preferred for the srcC tuple of a WMMA"));
+
 std::array<std::vector<int16_t>, 32> SIRegisterInfo::RegSplitParts;
 std::array<std::array<uint16_t, 32>, 9> SIRegisterInfo::SubRegFromChannelTable;
 
@@ -4315,6 +4338,122 @@ void SIRegisterInfo::updateRegAllocHint(Register Reg, Register NewReg,
     MRI.addRegAllocationHint(NewReg, Partner);
 }
 
+// Number of banks the VGPR file answers reads from. A register is read from
+// bank (index % NumVGPRReadBanks).
+static constexpr unsigned NumVGPRReadBanks = 8;
+
+std::optional<unsigned>
+SIRegisterInfo::getWMMAOperandBankPhase(Register VirtReg,
+                                        const MachineRegisterInfo &MRI) const {
+  if (!EnableWMMAOperandBankHints || !ST.hasGFX1250Insts())
+    return std::nullopt;
+
+  const TargetRegisterClass *RC = MRI.getRegClass(VirtReg);
+  if (!hasVGPRs(RC) || getRegSizeInBits(*RC) != 256)
+    return std::nullopt;
+
+  const SIInstrInfo *TII = ST.getInstrInfo();
+  std::optional<unsigned> Phase;
+
+  for (const MachineOperand &MO : MRI.reg_nodbg_operands(VirtReg)) {
+    const MachineInstr &MI = *MO.getParent();
+    if (!TII->isXDLWMMA(MI))
+      continue;
+
+    // A partial reference says nothing about where the tuple starts.
+    if (MO.getSubReg())
+      return std::nullopt;
+
+    int SrcBIdx = AMDGPU::getNamedOperandIdx(MI.getOpcode(),
+                                             AMDGPU::OpName::src1);
+    int SrcCIdx = AMDGPU::getNamedOperandIdx(MI.getOpcode(),
+                                             AMDGPU::OpName::src2);
+    if (SrcBIdx < 0 || SrcCIdx < 0)
+      continue;
+
+    // Only the pair that is read eight registers against eight collides this
+    // way. Other shapes read srcC in one or two groups and never contend with
+    // the whole of srcB.
+    if (TII->getOpSize(MI.getOpcode(), SrcBIdx) != 32 ||
+        TII->getOpSize(MI.getOpcode(), SrcCIdx) != 32)
+      continue;
+
+    // src2 is an immediate on the three-address form, where the accumulator
+    // starts at zero. Nothing is read, so nothing is pinned.
+    if (!MI.getOperand(SrcCIdx).isReg())
+      continue;
+
+    unsigned OpIdx = MO.getOperandNo();
+    unsigned Want;
+    if (static_cast<int>(OpIdx) == SrcBIdx)
+      Want = WMMASrcBBankPhase % NumVGPRReadBanks;
+    else if (static_cast<int>(OpIdx) == SrcCIdx)
+      // The accumulator has to be held somewhere known, or srcB's phase is an
+      // offset from wherever it happened to land: left free it follows srcB
+      // into the same phase and the conflict comes straight back.
+      Want = WMMAAccBankPhase % NumVGPRReadBanks;
+    else
+      // srcA is left alone: it is not part of the measured conflict, and every
+      // tuple that is pinned costs the allocator a choice.
+      continue;
+
+    if (Phase && *Phase != Want)
+      return std::nullopt;
+    Phase = Want;
+  }
+
+  return Phase;
+}
+
+void SIRegisterInfo::addWMMABankPhaseHints(
+    Register VirtReg, ArrayRef<MCPhysReg> Order,
+    SmallSetVector<MCPhysReg, 16> &Hints, const MachineFunction &MF) const {
+
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  std::optional<unsigned> Phase = getWMMAOperandBankPhase(VirtReg, MRI);
+  if (!Phase)
+    return;
+
+  // A bank preference is never worth occupancy. Only offer registers that
+  // leave the function inside the VGPR budget of the occupancy the scheduler
+  // settled on; past that the hint is dropped and the normal order decides.
+  const SIMachineFunctionInfo *MFI = MF.getInfo<SIMachineFunctionInfo>();
+  unsigned Budget = ST.getMaxNumVGPRs(MFI->getOccupancy(),
+                                      MFI->getDynamicVGPRBlockSize());
+
+  // The accumulator class packs up from v0 as it always has. The offset class
+  // packs down from the top, so the two grow towards each other and what is
+  // left over stays contiguous: scattered four-register gaps are too small for
+  // a 256-bit tuple, and a kernel that fills the file exactly spills over them.
+  //
+  // Only where reaching high is free. When the budget of the occupancy the
+  // scheduler settled on is already everything the function may use, occupancy
+  // is held by something else -- LDS, the workgroup size, amdgpu-waves-per-eu
+  // -- and the top of the file costs no more than the bottom. Anywhere else a
+  // tuple placed high is the function's VGPR count, so the offset class packs
+  // up from v0 like everything else and takes the lowest phase that is free.
+  bool PackFromTop = WMMASrcBFromTop &&
+                     *Phase != WMMAAccBankPhase % NumVGPRReadBanks &&
+                     Budget >= ST.getMaxNumVGPRs(MF);
+  SmallVector<MCPhysReg, 64> Candidates;
+  for (MCPhysReg PhysReg : Order) {
+    if (MRI.isReserved(PhysReg))
+      continue;
+    unsigned Base = getHWRegIndex(PhysReg);
+    if (Base % NumVGPRReadBanks != *Phase || Base + 8 > Budget)
+      continue;
+    Candidates.push_back(PhysReg);
+  }
+  if (PackFromTop)
+    std::reverse(Candidates.begin(), Candidates.end());
+  for (MCPhysReg PhysReg : Candidates)
+    Hints.insert(PhysReg);
+
+  LLVM_DEBUG(dbgs() << "wmma bank phase " << *Phase << " for "
+                    << printReg(VirtReg, this) << ": " << Hints.size()
+                    << " hints\n");
+}
+
 bool SIRegisterInfo::getRegAllocationHints(Register VirtReg,
                                            ArrayRef<MCPhysReg> Order,
                                            SmallSetVector<MCPhysReg, 16> &Hints,
@@ -4492,9 +4631,19 @@ bool SIRegisterInfo::getRegAllocationHints(Register VirtReg,
     // of silently using the other file.
     return Strict;
   }
-  default:
-    return TargetRegisterInfo::getRegAllocationHints(VirtReg, Order, Hints, MF,
-                                                     VRM);
+  default: {
+    // A bank phase outranks the copy preference: the conflict it removes is
+    // paid on every issue of every WMMA that reads the tuple, where losing the
+    // preference costs at most one copy. The copy hints still follow, so a
+    // phase the allocator cannot honour falls back to them.
+    if (WMMABankHintsBeforeCopyHints)
+      addWMMABankPhaseHints(VirtReg, Order, Hints, MF);
+    bool Ret = TargetRegisterInfo::getRegAllocationHints(VirtReg, Order, Hints,
+                                                         MF, VRM);
+    if (!WMMABankHintsBeforeCopyHints)
+      addWMMABankPhaseHints(VirtReg, Order, Hints, MF);
+    return Ret;
+  }
   }
 }
 

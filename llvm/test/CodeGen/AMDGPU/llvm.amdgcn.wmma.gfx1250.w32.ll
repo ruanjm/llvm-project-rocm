@@ -41,7 +41,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x32_bf16(<16 x bfloat> %A, <16 x bfloa
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x32_bf16 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x32_bf16 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -53,10 +58,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x32_bf16(<16 x bfloat> %A, <16 x bfloa
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x32_bf16 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x32_bf16 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x32.bf16.v8f32.v16bf16(<16 x bfloat> %A, <16 x bfloat> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -97,8 +111,13 @@ define amdgpu_ps void @test_wmma_bf16f32_16x16x32_bf16(<16 x bfloat> %A, <16 x b
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_bf16f32_16x16x32_bf16 v[26:29], v[0:7], v[8:15], v[16:23] matrix_b_reuse
-; GFX1250-NEXT:    global_store_b128 v[24:25], v[26:29], off
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_bf16f32_16x16x32_bf16 v[8:11], v[0:7], v[28:35], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    global_store_b128 v[24:25], v[8:11], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_bf16f32_16x16x32_bf16:
@@ -107,8 +126,17 @@ define amdgpu_ps void @test_wmma_bf16f32_16x16x32_bf16(<16 x bfloat> %A, <16 x b
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_bf16f32_16x16x32_bf16 v[26:29], v[0:7], v[8:15], v[16:23] matrix_b_reuse
-; GISEL-NEXT:    global_store_b128 v[24:25], v[26:29], off
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_bf16f32_16x16x32_bf16 v[16:19], v[0:7], v[28:35], v[8:15] matrix_b_reuse
+; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x bfloat> @llvm.amdgcn.wmma.bf16f32.16x16x32.bf16.v8bf16.v16bf16.v8f32(<16 x bfloat> %A, <16 x bfloat> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -123,7 +151,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_fp8_fp8(<8 x i32> %A, <8 x i32> %B
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x64_fp8_fp8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x64_fp8_fp8 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -135,10 +168,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_fp8_fp8(<8 x i32> %A, <8 x i32> %B
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x64_fp8_fp8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x64_fp8_fp8 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x64.fp8.fp8.v8f32.v8i32(<8 x i32> %A, <8 x i32> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -153,7 +195,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_fp8_bf8(<8 x i32> %A, <8 x i32> %B
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x64_fp8_bf8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x64_fp8_bf8 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -165,10 +212,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_fp8_bf8(<8 x i32> %A, <8 x i32> %B
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x64_fp8_bf8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x64_fp8_bf8 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x64.fp8.bf8.v8f32.v8i32(<8 x i32> %A, <8 x i32> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -183,7 +239,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_bf8_fp8(<8 x i32> %A, <8 x i32> %B
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x64_bf8_fp8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x64_bf8_fp8 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -195,10 +256,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_bf8_fp8(<8 x i32> %A, <8 x i32> %B
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x64_bf8_fp8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x64_bf8_fp8 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x64.bf8.fp8.v8f32.v8i32(<8 x i32> %A, <8 x i32> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -213,7 +283,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_bf8_bf8(<8 x i32> %A, <8 x i32> %B
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x64_bf8_bf8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x64_bf8_bf8 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -225,10 +300,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x64_bf8_bf8(<8 x i32> %A, <8 x i32> %B
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x64_bf8_bf8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x64_bf8_bf8 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x64.bf8.bf8.v8f32.v8i32(<8 x i32> %A, <8 x i32> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -347,7 +431,12 @@ define amdgpu_ps void @test_wmma_i32_16x16x64_iu8(<8 x i32> %A, <8 x i32> %B, <8
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_i32_16x16x64_iu8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_i32_16x16x64_iu8 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -359,10 +448,19 @@ define amdgpu_ps void @test_wmma_i32_16x16x64_iu8(<8 x i32> %A, <8 x i32> %B, <8
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_i32_16x16x64_iu8 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_i32_16x16x64_iu8 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x i32> @llvm.amdgcn.wmma.i32.16x16x64.iu8.v8i32.v8i32(i1 0, <8 x i32> %A, i1 0, <8 x i32> %B, <8 x i32> %C, i1 false, i1 true)
@@ -377,7 +475,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x32_f16(<16 x half> %A, <16 x half> %B
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x32_f16 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x32_f16 v[16:23], v[0:7], v[28:35], v[16:23] matrix_b_reuse
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -389,10 +492,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x32_f16(<16 x half> %A, <16 x half> %B
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x32_f16 v[16:23], v[0:7], v[8:15], v[16:23] matrix_b_reuse
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x32_f16 v[8:15], v[0:7], v[28:35], v[8:15] matrix_b_reuse
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x32.f16.v8f32.v16f16(<16 x half> %A, <16 x half> %B, i16 0, <8 x float> %C, i1 false, i1 true)
@@ -553,7 +665,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_fp8_fp4(<16 x i32> %A, <8 
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31] matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v23 :: v_dual_mov_b32 v42, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v21 :: v_dual_mov_b32 v40, v20
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v19 :: v_dual_mov_b32 v38, v18
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v17 :: v_dual_mov_b32 v36, v16
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[36:43], v[24:31] matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[32:33], v[28:31], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[32:33], v[24:27], off
@@ -565,10 +682,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_fp8_fp4(<16 x i32> %A, <8 
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31] matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v36, v16 :: v_dual_mov_b32 v37, v17
+; GISEL-NEXT:    v_dual_mov_b32 v38, v18 :: v_dual_mov_b32 v39, v19
+; GISEL-NEXT:    v_dual_mov_b32 v40, v20 :: v_dual_mov_b32 v41, v21
+; GISEL-NEXT:    v_dual_mov_b32 v42, v22 :: v_dual_mov_b32 v43, v23
+; GISEL-NEXT:    v_dual_mov_b32 v16, v24 :: v_dual_mov_b32 v17, v25
+; GISEL-NEXT:    v_dual_mov_b32 v18, v26 :: v_dual_mov_b32 v19, v27
+; GISEL-NEXT:    v_dual_mov_b32 v20, v28 :: v_dual_mov_b32 v21, v29
+; GISEL-NEXT:    v_dual_mov_b32 v22, v30 :: v_dual_mov_b32 v23, v31
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[16:23], v[0:15], v[36:43], v[16:23] matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[32:33], v[24:27], off
-; GISEL-NEXT:    global_store_b128 v[32:33], v[28:31], off offset:16
+; GISEL-NEXT:    global_store_b128 v[32:33], v[16:19], off
+; GISEL-NEXT:    global_store_b128 v[32:33], v[20:23], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x128.f8f6f4.v8f32.v16i32.v8i32(i32 0, <16 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C)
@@ -703,7 +829,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_bf8_fp4(<16 x i32> %A, <8 
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v23 :: v_dual_mov_b32 v42, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v21 :: v_dual_mov_b32 v40, v20
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v19 :: v_dual_mov_b32 v38, v18
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v17 :: v_dual_mov_b32 v36, v16
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[36:43], v[24:31] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[32:33], v[28:31], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[32:33], v[24:27], off
@@ -715,10 +846,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_bf8_fp4(<16 x i32> %A, <8 
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v36, v16 :: v_dual_mov_b32 v37, v17
+; GISEL-NEXT:    v_dual_mov_b32 v38, v18 :: v_dual_mov_b32 v39, v19
+; GISEL-NEXT:    v_dual_mov_b32 v40, v20 :: v_dual_mov_b32 v41, v21
+; GISEL-NEXT:    v_dual_mov_b32 v42, v22 :: v_dual_mov_b32 v43, v23
+; GISEL-NEXT:    v_dual_mov_b32 v16, v24 :: v_dual_mov_b32 v17, v25
+; GISEL-NEXT:    v_dual_mov_b32 v18, v26 :: v_dual_mov_b32 v19, v27
+; GISEL-NEXT:    v_dual_mov_b32 v20, v28 :: v_dual_mov_b32 v21, v29
+; GISEL-NEXT:    v_dual_mov_b32 v22, v30 :: v_dual_mov_b32 v23, v31
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[16:23], v[0:15], v[36:43], v[16:23] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[32:33], v[24:27], off
-; GISEL-NEXT:    global_store_b128 v[32:33], v[28:31], off offset:16
+; GISEL-NEXT:    global_store_b128 v[32:33], v[16:19], off
+; GISEL-NEXT:    global_store_b128 v[32:33], v[20:23], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x128.f8f6f4.v8f32.v16i32.v8i32(i32 1, <16 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C)
@@ -853,10 +993,15 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_fp6_fp4(<12 x i32> %A, <8 
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v27 :: v_dual_mov_b32 v38, v26
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v25 :: v_dual_mov_b32 v36, v24
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v23 :: v_dual_mov_b32 v34, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v21 :: v_dual_mov_b32 v32, v20
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
-; GFX1250-NEXT:    global_store_b128 v[28:29], v[24:27], off offset:16
-; GFX1250-NEXT:    global_store_b128 v[28:29], v[20:23], off
+; GFX1250-NEXT:    global_store_b128 v[28:29], v[36:39], off offset:16
+; GFX1250-NEXT:    global_store_b128 v[28:29], v[32:35], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_f32_16x16x128_f8f6f4_fp6_fp4:
@@ -865,10 +1010,15 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_fp6_fp4(<12 x i32> %A, <8 
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v32, v20 :: v_dual_mov_b32 v33, v21
+; GISEL-NEXT:    v_dual_mov_b32 v34, v22 :: v_dual_mov_b32 v35, v23
+; GISEL-NEXT:    v_dual_mov_b32 v36, v24 :: v_dual_mov_b32 v37, v25
+; GISEL-NEXT:    v_dual_mov_b32 v38, v26 :: v_dual_mov_b32 v39, v27
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[28:29], v[20:23], off
-; GISEL-NEXT:    global_store_b128 v[28:29], v[24:27], off offset:16
+; GISEL-NEXT:    global_store_b128 v[28:29], v[32:35], off
+; GISEL-NEXT:    global_store_b128 v[28:29], v[36:39], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x128.f8f6f4.v8f32.v12i32.v8i32(i32 2, <12 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C)
@@ -1003,10 +1153,15 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_bf6_fp4(<12 x i32> %A, <8 
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v27 :: v_dual_mov_b32 v38, v26
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v25 :: v_dual_mov_b32 v36, v24
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v23 :: v_dual_mov_b32 v34, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v21 :: v_dual_mov_b32 v32, v20
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
-; GFX1250-NEXT:    global_store_b128 v[28:29], v[24:27], off offset:16
-; GFX1250-NEXT:    global_store_b128 v[28:29], v[20:23], off
+; GFX1250-NEXT:    global_store_b128 v[28:29], v[36:39], off offset:16
+; GFX1250-NEXT:    global_store_b128 v[28:29], v[32:35], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_f32_16x16x128_f8f6f4_bf6_fp4:
@@ -1015,10 +1170,15 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_bf6_fp4(<12 x i32> %A, <8 
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v32, v20 :: v_dual_mov_b32 v33, v21
+; GISEL-NEXT:    v_dual_mov_b32 v34, v22 :: v_dual_mov_b32 v35, v23
+; GISEL-NEXT:    v_dual_mov_b32 v36, v24 :: v_dual_mov_b32 v37, v25
+; GISEL-NEXT:    v_dual_mov_b32 v38, v26 :: v_dual_mov_b32 v39, v27
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[28:29], v[20:23], off
-; GISEL-NEXT:    global_store_b128 v[28:29], v[24:27], off offset:16
+; GISEL-NEXT:    global_store_b128 v[28:29], v[32:35], off
+; GISEL-NEXT:    global_store_b128 v[28:29], v[36:39], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x128.f8f6f4.v8f32.v12i32.v8i32(i32 3, <12 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C)
@@ -1153,7 +1313,12 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_fp4_fp4(<8 x i32> %A, <8 x
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[8:15], v[16:23] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[28:35], v[16:23] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[24:25], v[16:19], off
@@ -1165,10 +1330,19 @@ define amdgpu_ps void @test_wmma_f32_16x16x128_f8f6f4_fp4_fp4(<8 x i32> %A, <8 x
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[8:15], v[16:23] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_f32_16x16x128_f8f6f4 v[8:15], v[0:7], v[28:35], v[8:15] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[24:25], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[24:25], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[24:25], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[24:25], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.f32.16x16x128.f8f6f4.v8f32.v8i32.v8i32(i32 4, <8 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C)
@@ -1367,7 +1541,12 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_fp8_fp4(<16 x i32> %
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v32, v33 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v23 :: v_dual_mov_b32 v42, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v21 :: v_dual_mov_b32 v40, v20
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v19 :: v_dual_mov_b32 v38, v18
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v17 :: v_dual_mov_b32 v36, v16
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[36:43], v[24:31], v32, v33 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[34:35], v[28:31], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[34:35], v[24:27], off
@@ -1379,10 +1558,19 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_fp8_fp4(<16 x i32> %
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v32, v33 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v36, v16 :: v_dual_mov_b32 v37, v17
+; GISEL-NEXT:    v_dual_mov_b32 v38, v18 :: v_dual_mov_b32 v39, v19
+; GISEL-NEXT:    v_dual_mov_b32 v40, v20 :: v_dual_mov_b32 v41, v21
+; GISEL-NEXT:    v_dual_mov_b32 v42, v22 :: v_dual_mov_b32 v43, v23
+; GISEL-NEXT:    v_dual_mov_b32 v16, v24 :: v_dual_mov_b32 v17, v25
+; GISEL-NEXT:    v_dual_mov_b32 v18, v26 :: v_dual_mov_b32 v19, v27
+; GISEL-NEXT:    v_dual_mov_b32 v20, v28 :: v_dual_mov_b32 v21, v29
+; GISEL-NEXT:    v_dual_mov_b32 v22, v30 :: v_dual_mov_b32 v23, v31
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[0:15], v[36:43], v[16:23], v32, v33 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[34:35], v[24:27], off
-; GISEL-NEXT:    global_store_b128 v[34:35], v[28:31], off offset:16
+; GISEL-NEXT:    global_store_b128 v[34:35], v[16:19], off
+; GISEL-NEXT:    global_store_b128 v[34:35], v[20:23], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale.f32.16x16x128.f8f6f4.v8f32.v16i32.v8i32(i32 0, <16 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i32 %scale_src0, i32 0, i32 0, i32 %scale_src1, i1 false, i1 false)
@@ -1517,7 +1705,12 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_bf8_fp4(<16 x i32> %
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v32, v33 matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v23 :: v_dual_mov_b32 v42, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v21 :: v_dual_mov_b32 v40, v20
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v19 :: v_dual_mov_b32 v38, v18
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v17 :: v_dual_mov_b32 v36, v16
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[36:43], v[24:31], v32, v33 matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[34:35], v[28:31], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[34:35], v[24:27], off
@@ -1529,10 +1722,19 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_bf8_fp4(<16 x i32> %
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v32, v33 matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v36, v16 :: v_dual_mov_b32 v37, v17
+; GISEL-NEXT:    v_dual_mov_b32 v38, v18 :: v_dual_mov_b32 v39, v19
+; GISEL-NEXT:    v_dual_mov_b32 v40, v20 :: v_dual_mov_b32 v41, v21
+; GISEL-NEXT:    v_dual_mov_b32 v42, v22 :: v_dual_mov_b32 v43, v23
+; GISEL-NEXT:    v_dual_mov_b32 v16, v24 :: v_dual_mov_b32 v17, v25
+; GISEL-NEXT:    v_dual_mov_b32 v18, v26 :: v_dual_mov_b32 v19, v27
+; GISEL-NEXT:    v_dual_mov_b32 v20, v28 :: v_dual_mov_b32 v21, v29
+; GISEL-NEXT:    v_dual_mov_b32 v22, v30 :: v_dual_mov_b32 v23, v31
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[0:15], v[36:43], v[16:23], v32, v33 matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[34:35], v[24:27], off
-; GISEL-NEXT:    global_store_b128 v[34:35], v[28:31], off offset:16
+; GISEL-NEXT:    global_store_b128 v[34:35], v[16:19], off
+; GISEL-NEXT:    global_store_b128 v[34:35], v[20:23], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale.f32.16x16x128.f8f6f4.v8f32.v16i32.v8i32(i32 1, <16 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i32 %scale_src0, i32 0, i32 0, i32 %scale_src1, i1 false, i1 false)
@@ -1667,10 +1869,15 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_fp6_fp4(<12 x i32> %
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v28, v29 matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v27 :: v_dual_mov_b32 v38, v26
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v25 :: v_dual_mov_b32 v36, v24
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v23 :: v_dual_mov_b32 v34, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v21 :: v_dual_mov_b32 v32, v20
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39], v28, v29 matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
-; GFX1250-NEXT:    global_store_b128 v[30:31], v[24:27], off offset:16
-; GFX1250-NEXT:    global_store_b128 v[30:31], v[20:23], off
+; GFX1250-NEXT:    global_store_b128 v[30:31], v[36:39], off offset:16
+; GFX1250-NEXT:    global_store_b128 v[30:31], v[32:35], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_scale_f32_16x16x128_f8f6f4_fp6_fp4:
@@ -1679,10 +1886,15 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_fp6_fp4(<12 x i32> %
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v28, v29 matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v32, v20 :: v_dual_mov_b32 v33, v21
+; GISEL-NEXT:    v_dual_mov_b32 v34, v22 :: v_dual_mov_b32 v35, v23
+; GISEL-NEXT:    v_dual_mov_b32 v36, v24 :: v_dual_mov_b32 v37, v25
+; GISEL-NEXT:    v_dual_mov_b32 v38, v26 :: v_dual_mov_b32 v39, v27
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39], v28, v29 matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[30:31], v[20:23], off
-; GISEL-NEXT:    global_store_b128 v[30:31], v[24:27], off offset:16
+; GISEL-NEXT:    global_store_b128 v[30:31], v[32:35], off
+; GISEL-NEXT:    global_store_b128 v[30:31], v[36:39], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale.f32.16x16x128.f8f6f4.v8f32.v12i32.v8i32(i32 2, <12 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i32 %scale_src0, i32 0, i32 0, i32 %scale_src1, i1 false, i1 false)
@@ -1817,10 +2029,15 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_bf6_fp4(<12 x i32> %
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v28, v29 matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v27 :: v_dual_mov_b32 v38, v26
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v25 :: v_dual_mov_b32 v36, v24
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v23 :: v_dual_mov_b32 v34, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v21 :: v_dual_mov_b32 v32, v20
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39], v28, v29 matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
-; GFX1250-NEXT:    global_store_b128 v[30:31], v[24:27], off offset:16
-; GFX1250-NEXT:    global_store_b128 v[30:31], v[20:23], off
+; GFX1250-NEXT:    global_store_b128 v[30:31], v[36:39], off offset:16
+; GFX1250-NEXT:    global_store_b128 v[30:31], v[32:35], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_scale_f32_16x16x128_f8f6f4_bf6_fp4:
@@ -1829,10 +2046,15 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_bf6_fp4(<12 x i32> %
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v28, v29 matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v32, v20 :: v_dual_mov_b32 v33, v21
+; GISEL-NEXT:    v_dual_mov_b32 v34, v22 :: v_dual_mov_b32 v35, v23
+; GISEL-NEXT:    v_dual_mov_b32 v36, v24 :: v_dual_mov_b32 v37, v25
+; GISEL-NEXT:    v_dual_mov_b32 v38, v26 :: v_dual_mov_b32 v39, v27
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[32:39], v[0:11], v[12:19], v[32:39], v28, v29 matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[30:31], v[20:23], off
-; GISEL-NEXT:    global_store_b128 v[30:31], v[24:27], off offset:16
+; GISEL-NEXT:    global_store_b128 v[30:31], v[32:35], off
+; GISEL-NEXT:    global_store_b128 v[30:31], v[36:39], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale.f32.16x16x128.f8f6f4.v8f32.v12i32.v8i32(i32 3, <12 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i32 %scale_src0, i32 0, i32 0, i32 %scale_src1, i1 false, i1 false)
@@ -1967,7 +2189,12 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_fp4_fp4(<8 x i32> %A
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[8:15], v[16:23], v24, v25 matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v35, v15 :: v_dual_mov_b32 v34, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v33, v13 :: v_dual_mov_b32 v32, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v31, v11 :: v_dual_mov_b32 v30, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v29, v9 :: v_dual_mov_b32 v28, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[28:35], v[16:23], v24, v25 matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[26:27], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[26:27], v[16:19], off
@@ -1979,10 +2206,19 @@ define amdgpu_ps void @test_wmma_scale_f32_16x16x128_f8f6f4_fp4_fp4(<8 x i32> %A
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[8:15], v[16:23], v24, v25 matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v28, v8 :: v_dual_mov_b32 v29, v9
+; GISEL-NEXT:    v_dual_mov_b32 v30, v10 :: v_dual_mov_b32 v31, v11
+; GISEL-NEXT:    v_dual_mov_b32 v32, v12 :: v_dual_mov_b32 v33, v13
+; GISEL-NEXT:    v_dual_mov_b32 v34, v14 :: v_dual_mov_b32 v35, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale_f32_16x16x128_f8f6f4 v[8:15], v[0:7], v[28:35], v[8:15], v24, v25 matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[26:27], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[26:27], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[26:27], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[26:27], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale.f32.16x16x128.f8f6f4.v8f32.v8i32.v8i32(i32 4, <8 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i32 %scale_src0, i32 0, i32 0, i32 %scale_src1, i1 false, i1 false)
@@ -2181,7 +2417,12 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_fp8_fp4(<16 x i32>
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v[32:33], v[34:35] matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v51, v23 :: v_dual_mov_b32 v50, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v49, v21 :: v_dual_mov_b32 v48, v20
+; GFX1250-NEXT:    v_dual_mov_b32 v47, v19 :: v_dual_mov_b32 v46, v18
+; GFX1250-NEXT:    v_dual_mov_b32 v45, v17 :: v_dual_mov_b32 v44, v16
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[44:51], v[24:31], v[32:33], v[34:35] matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[36:37], v[28:31], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[36:37], v[24:27], off
@@ -2193,10 +2434,19 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_fp8_fp4(<16 x i32>
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v[32:33], v[34:35] matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v44, v16 :: v_dual_mov_b32 v45, v17
+; GISEL-NEXT:    v_dual_mov_b32 v46, v18 :: v_dual_mov_b32 v47, v19
+; GISEL-NEXT:    v_dual_mov_b32 v48, v20 :: v_dual_mov_b32 v49, v21
+; GISEL-NEXT:    v_dual_mov_b32 v50, v22 :: v_dual_mov_b32 v51, v23
+; GISEL-NEXT:    v_dual_mov_b32 v16, v24 :: v_dual_mov_b32 v17, v25
+; GISEL-NEXT:    v_dual_mov_b32 v18, v26 :: v_dual_mov_b32 v19, v27
+; GISEL-NEXT:    v_dual_mov_b32 v20, v28 :: v_dual_mov_b32 v21, v29
+; GISEL-NEXT:    v_dual_mov_b32 v22, v30 :: v_dual_mov_b32 v23, v31
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[0:15], v[44:51], v[16:23], v[32:33], v[34:35] matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[36:37], v[24:27], off
-; GISEL-NEXT:    global_store_b128 v[36:37], v[28:31], off offset:16
+; GISEL-NEXT:    global_store_b128 v[36:37], v[16:19], off
+; GISEL-NEXT:    global_store_b128 v[36:37], v[20:23], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale16.f32.16x16x128.f8f6f4.v8f32.v16i32.v8i32(i32 0, <16 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i64 %scale_src0, i32 0, i32 0, i64 %scale_src1, i1 false, i1 false)
@@ -2331,7 +2581,12 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_bf8_fp4(<16 x i32>
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v[32:33], v[34:35] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v51, v23 :: v_dual_mov_b32 v50, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v49, v21 :: v_dual_mov_b32 v48, v20
+; GFX1250-NEXT:    v_dual_mov_b32 v47, v19 :: v_dual_mov_b32 v46, v18
+; GFX1250-NEXT:    v_dual_mov_b32 v45, v17 :: v_dual_mov_b32 v44, v16
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[44:51], v[24:31], v[32:33], v[34:35] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[36:37], v[28:31], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[36:37], v[24:27], off
@@ -2343,10 +2598,19 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_bf8_fp4(<16 x i32>
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[24:31], v[0:15], v[16:23], v[24:31], v[32:33], v[34:35] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v44, v16 :: v_dual_mov_b32 v45, v17
+; GISEL-NEXT:    v_dual_mov_b32 v46, v18 :: v_dual_mov_b32 v47, v19
+; GISEL-NEXT:    v_dual_mov_b32 v48, v20 :: v_dual_mov_b32 v49, v21
+; GISEL-NEXT:    v_dual_mov_b32 v50, v22 :: v_dual_mov_b32 v51, v23
+; GISEL-NEXT:    v_dual_mov_b32 v16, v24 :: v_dual_mov_b32 v17, v25
+; GISEL-NEXT:    v_dual_mov_b32 v18, v26 :: v_dual_mov_b32 v19, v27
+; GISEL-NEXT:    v_dual_mov_b32 v20, v28 :: v_dual_mov_b32 v21, v29
+; GISEL-NEXT:    v_dual_mov_b32 v22, v30 :: v_dual_mov_b32 v23, v31
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[0:15], v[44:51], v[16:23], v[32:33], v[34:35] matrix_a_fmt:MATRIX_FMT_BF8 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[36:37], v[24:27], off
-; GISEL-NEXT:    global_store_b128 v[36:37], v[28:31], off offset:16
+; GISEL-NEXT:    global_store_b128 v[36:37], v[16:19], off
+; GISEL-NEXT:    global_store_b128 v[36:37], v[20:23], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale16.f32.16x16x128.f8f6f4.v8f32.v16i32.v8i32(i32 1, <16 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i64 %scale_src0, i32 0, i32 0, i64 %scale_src1, i1 false, i1 false)
@@ -2481,10 +2745,15 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_fp6_fp4(<12 x i32>
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v47, v27 :: v_dual_mov_b32 v46, v26
+; GFX1250-NEXT:    v_dual_mov_b32 v45, v25 :: v_dual_mov_b32 v44, v24
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v23 :: v_dual_mov_b32 v42, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v21 :: v_dual_mov_b32 v40, v20
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[40:47], v[0:11], v[12:19], v[40:47], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
-; GFX1250-NEXT:    global_store_b128 v[32:33], v[24:27], off offset:16
-; GFX1250-NEXT:    global_store_b128 v[32:33], v[20:23], off
+; GFX1250-NEXT:    global_store_b128 v[32:33], v[44:47], off offset:16
+; GFX1250-NEXT:    global_store_b128 v[32:33], v[40:43], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_scale16_f32_16x16x128_f8f6f4_fp6_fp4:
@@ -2493,10 +2762,15 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_fp6_fp4(<12 x i32>
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v40, v20 :: v_dual_mov_b32 v41, v21
+; GISEL-NEXT:    v_dual_mov_b32 v42, v22 :: v_dual_mov_b32 v43, v23
+; GISEL-NEXT:    v_dual_mov_b32 v44, v24 :: v_dual_mov_b32 v45, v25
+; GISEL-NEXT:    v_dual_mov_b32 v46, v26 :: v_dual_mov_b32 v47, v27
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[40:47], v[0:11], v[12:19], v[40:47], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_FP6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[32:33], v[20:23], off
-; GISEL-NEXT:    global_store_b128 v[32:33], v[24:27], off offset:16
+; GISEL-NEXT:    global_store_b128 v[32:33], v[40:43], off
+; GISEL-NEXT:    global_store_b128 v[32:33], v[44:47], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale16.f32.16x16x128.f8f6f4.v8f32.v12i32.v8i32(i32 2, <12 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i64 %scale_src0, i32 0, i32 0, i64 %scale_src1, i1 false, i1 false)
@@ -2631,10 +2905,15 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_bf6_fp4(<12 x i32>
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v47, v27 :: v_dual_mov_b32 v46, v26
+; GFX1250-NEXT:    v_dual_mov_b32 v45, v25 :: v_dual_mov_b32 v44, v24
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v23 :: v_dual_mov_b32 v42, v22
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v21 :: v_dual_mov_b32 v40, v20
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[40:47], v[0:11], v[12:19], v[40:47], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
-; GFX1250-NEXT:    global_store_b128 v[32:33], v[24:27], off offset:16
-; GFX1250-NEXT:    global_store_b128 v[32:33], v[20:23], off
+; GFX1250-NEXT:    global_store_b128 v[32:33], v[44:47], off offset:16
+; GFX1250-NEXT:    global_store_b128 v[32:33], v[40:43], off
 ; GFX1250-NEXT:    s_endpgm
 ;
 ; GISEL-LABEL: test_wmma_scale16_f32_16x16x128_f8f6f4_bf6_fp4:
@@ -2643,10 +2922,15 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_bf6_fp4(<12 x i32>
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[20:27], v[0:11], v[12:19], v[20:27], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v40, v20 :: v_dual_mov_b32 v41, v21
+; GISEL-NEXT:    v_dual_mov_b32 v42, v22 :: v_dual_mov_b32 v43, v23
+; GISEL-NEXT:    v_dual_mov_b32 v44, v24 :: v_dual_mov_b32 v45, v25
+; GISEL-NEXT:    v_dual_mov_b32 v46, v26 :: v_dual_mov_b32 v47, v27
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[40:47], v[0:11], v[12:19], v[40:47], v[28:29], v[30:31] matrix_a_fmt:MATRIX_FMT_BF6 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[32:33], v[20:23], off
-; GISEL-NEXT:    global_store_b128 v[32:33], v[24:27], off offset:16
+; GISEL-NEXT:    global_store_b128 v[32:33], v[40:43], off
+; GISEL-NEXT:    global_store_b128 v[32:33], v[44:47], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale16.f32.16x16x128.f8f6f4.v8f32.v12i32.v8i32(i32 3, <12 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i64 %scale_src0, i32 0, i32 0, i64 %scale_src1, i1 false, i1 false)
@@ -2781,7 +3065,12 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_fp4_fp4(<8 x i32> 
 ; GFX1250-NEXT:    s_mov_b64 s[64:65], 0
 ; GFX1250-NEXT:    v_nop
 ; GFX1250-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[8:15], v[16:23], v[24:25], v[26:27] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
+; GFX1250-NEXT:    v_dual_mov_b32 v43, v15 :: v_dual_mov_b32 v42, v14
+; GFX1250-NEXT:    v_dual_mov_b32 v41, v13 :: v_dual_mov_b32 v40, v12
+; GFX1250-NEXT:    v_dual_mov_b32 v39, v11 :: v_dual_mov_b32 v38, v10
+; GFX1250-NEXT:    v_dual_mov_b32 v37, v9 :: v_dual_mov_b32 v36, v8
+; GFX1250-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GFX1250-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[36:43], v[16:23], v[24:25], v[26:27] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
 ; GFX1250-NEXT:    s_clause 0x1
 ; GFX1250-NEXT:    global_store_b128 v[28:29], v[20:23], off offset:16
 ; GFX1250-NEXT:    global_store_b128 v[28:29], v[16:19], off
@@ -2793,10 +3082,19 @@ define amdgpu_ps void @test_wmma_scale16_f32_16x16x128_f8f6f4_fp4_fp4(<8 x i32> 
 ; GISEL-NEXT:    s_mov_b64 s[64:65], 0
 ; GISEL-NEXT:    v_nop
 ; GISEL-NEXT:    global_prefetch_b8 v0, s[64:65] scope:SCOPE_SE
-; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[16:23], v[0:7], v[8:15], v[16:23], v[24:25], v[26:27] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
+; GISEL-NEXT:    v_dual_mov_b32 v36, v8 :: v_dual_mov_b32 v37, v9
+; GISEL-NEXT:    v_dual_mov_b32 v38, v10 :: v_dual_mov_b32 v39, v11
+; GISEL-NEXT:    v_dual_mov_b32 v40, v12 :: v_dual_mov_b32 v41, v13
+; GISEL-NEXT:    v_dual_mov_b32 v42, v14 :: v_dual_mov_b32 v43, v15
+; GISEL-NEXT:    v_dual_mov_b32 v8, v16 :: v_dual_mov_b32 v9, v17
+; GISEL-NEXT:    v_dual_mov_b32 v10, v18 :: v_dual_mov_b32 v11, v19
+; GISEL-NEXT:    v_dual_mov_b32 v12, v20 :: v_dual_mov_b32 v13, v21
+; GISEL-NEXT:    v_dual_mov_b32 v14, v22 :: v_dual_mov_b32 v15, v23
+; GISEL-NEXT:    s_delay_alu instid0(VALU_DEP_1)
+; GISEL-NEXT:    v_wmma_scale16_f32_16x16x128_f8f6f4 v[8:15], v[0:7], v[36:43], v[8:15], v[24:25], v[26:27] matrix_a_fmt:MATRIX_FMT_FP4 matrix_b_fmt:MATRIX_FMT_FP4
 ; GISEL-NEXT:    s_clause 0x1
-; GISEL-NEXT:    global_store_b128 v[28:29], v[16:19], off
-; GISEL-NEXT:    global_store_b128 v[28:29], v[20:23], off offset:16
+; GISEL-NEXT:    global_store_b128 v[28:29], v[8:11], off
+; GISEL-NEXT:    global_store_b128 v[28:29], v[12:15], off offset:16
 ; GISEL-NEXT:    s_endpgm
 bb:
   %res = call <8 x float> @llvm.amdgcn.wmma.scale16.f32.16x16x128.f8f6f4.v8f32.v8i32.v8i32(i32 4, <8 x i32> %A, i32 4, <8 x i32> %B, i16 0, <8 x float> %C, i32 0, i32 0, i64 %scale_src0, i32 0, i32 0, i64 %scale_src1, i1 false, i1 false)

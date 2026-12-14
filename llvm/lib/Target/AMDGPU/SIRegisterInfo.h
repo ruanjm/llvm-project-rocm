@@ -380,6 +380,29 @@ public:
   unsigned getRegPressureSetLimit(const MachineFunction &MF,
                                   unsigned Idx) const override;
 
+  /// gfx1250 reads the eight srcB and the eight srcC registers of a WMMA four
+  /// at a time, and the two halves of a cycle issue together. The VGPR file
+  /// answers a read from bank (index % 8), so when the two tuples start in the
+  /// same bank their four-register groups ask for the same four banks and the
+  /// read cycle splits in two. Half a bank group apart -- srcC on phase 0,
+  /// srcB on phase 4 -- all eight requests of a cycle land in distinct banks.
+  ///
+  /// \returns the bank phase \p VirtReg should prefer, or std::nullopt when it
+  /// is not such a tuple or its references disagree about the phase.
+  std::optional<unsigned>
+  getWMMAOperandBankPhase(Register VirtReg,
+                          const MachineRegisterInfo &MRI) const;
+
+  /// Append the registers of \p Order that match the bank phase
+  /// getWMMAOperandBankPhase asks for and stay inside the VGPR budget of the
+  /// recorded occupancy. The accumulator phase is offered lowest first and the
+  /// srcB phase highest first, so the two classes grow towards each other and
+  /// leave the unused part of the file in one piece. A soft preference: if
+  /// none is free the allocator falls through to the rest of \p Order.
+  void addWMMABankPhaseHints(Register VirtReg, ArrayRef<MCPhysReg> Order,
+                             SmallSetVector<MCPhysReg, 16> &Hints,
+                             const MachineFunction &MF) const;
+
   bool getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order,
                              SmallSetVector<MCPhysReg, 16> &Hints,
                              const MachineFunction &MF, const VirtRegMap *VRM,
