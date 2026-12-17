@@ -63,8 +63,8 @@ static cl::opt<bool> StrictVGPRBankHints(
 static cl::opt<bool> WMMARamBankHint(
     "amdgpu-wmma-ram-bank-hint",
     cl::desc("On gfx1250, prefer registers for the B and C operands of a "
-             "16-bit WMMA that start 4 VGPR RAM banks apart"),
-    cl::Hidden, cl::init(false));
+             "16-bit or 8-bit WMMA that start 4 VGPR RAM banks apart"),
+    cl::Hidden, cl::init(true));
 
 std::array<std::vector<int16_t>, 32> SIRegisterInfo::RegSplitParts;
 std::array<std::array<uint16_t, 32>, 9> SIRegisterInfo::SubRegFromChannelTable;
@@ -4321,8 +4321,9 @@ void SIRegisterInfo::updateRegAllocHint(Register Reg, Register NewReg,
     MRI.addRegAllocationHint(NewReg, Partner);
 }
 
-/// \returns true for the gfx1250 F16/BF16 16x16x32 WMMAs, whose B and C
-/// operands are both 8 VGPRs wide.
+/// \returns true for the gfx1250 WMMAs whose B and C operands are both 8 VGPRs
+/// wide: the F16/BF16 16x16x32 ones, and the FP8/BF8 16x16x64 ones with an F32
+/// accumulator (their F16-accumulator forms have a 4-VGPR C and are left out).
 static bool isWMMAWithBankedSrcBC(unsigned Opc) {
   switch (Opc) {
   case AMDGPU::V_WMMA_F32_16X16X32_F16_w32_twoaddr:
@@ -4335,6 +4336,14 @@ static bool isWMMAWithBankedSrcBC(unsigned Opc) {
   case AMDGPU::V_WMMA_BF16_16X16X32_BF16_w32_threeaddr:
   case AMDGPU::V_WMMA_BF16F32_16X16X32_BF16_w32_twoaddr:
   case AMDGPU::V_WMMA_BF16F32_16X16X32_BF16_w32_threeaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_FP8_FP8_w32_twoaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_FP8_FP8_w32_threeaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_FP8_BF8_w32_twoaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_FP8_BF8_w32_threeaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_BF8_FP8_w32_twoaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_BF8_FP8_w32_threeaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_BF8_BF8_w32_twoaddr:
+  case AMDGPU::V_WMMA_F32_16X16X64_BF8_BF8_w32_threeaddr:
     return true;
   default:
     return false;
@@ -4342,8 +4351,8 @@ static bool isWMMAWithBankedSrcBC(unsigned Opc) {
 }
 
 /// The VGPRs are stored in 8 RAMs, vN in RAM N % 8, and each RAM reads one
-/// value per cycle. A 16-bit WMMA reads half of its B operand and half of its
-/// C operand per cycle, so when both start in the same RAM every read cycle
+/// value per cycle. A 16-bit or 8-bit WMMA reads half of its B operand and half
+/// of its C operand per cycle, so when both start in the same RAM every read cycle
 /// asks each RAM for two values and takes twice as long. Starting them 4
 /// registers apart keeps both halves on different RAMs.
 ///
